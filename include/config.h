@@ -38,7 +38,8 @@ public:
 	#define ENUM_SYSTEMDEFAULTSYNTH(ENUM) \
 		ENUM(MT32, mt32)                  \
 		ENUM(SoundFont, soundfont)        \
-		ENUM(OPL3, opl3)
+		ENUM(OPL3, opl3)                  \
+		ENUM(MiniSynth, minisynth)
 
 	#define ENUM_OPL3EMULATOR(ENUM) \
 		ENUM(Nuked, nuked)          \

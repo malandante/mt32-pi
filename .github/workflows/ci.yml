@@ -93,6 +93,11 @@ jobs:
             build-adlmidi-host/libADLMIDI.a -o test_opl3midi
           ./test_opl3midi
 
+      - name: MiniSynth engine (tuning, notes, sustain, stealing, patch files)
+        run: |
+          g++ -std=c++14 -O2 -Wall -Wextra -Werror -Iinclude tests/test_minisynth.cpp src/minisynth/*.cpp -o test_minisynth
+          ./test_minisynth
+
       - name: Sound-parameter protocol (OPL3 working bank, WOPLX, framing)
         run: |
           g++ -std=c++14 -Wall -Wextra -Werror -Iinclude -Iexternal/libadlmidi/include -Iexternal/libadlmidi/src/wopl \

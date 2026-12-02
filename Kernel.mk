@@ -36,6 +36,15 @@ OBJS		:=	src/config.o \
 			src/power.o \
 			src/rommanager.o \
 			src/soundfontmanager.o \
+			src/minisynth/amplifier.o \
+			src/minisynth/envelopegenerator.o \
+			src/minisynth/filter.o \
+			src/minisynth/mixer.o \
+			src/minisynth/oscillator.o \
+			src/minisynth/patch.o \
+			src/minisynth/reverbmodule.o \
+			src/minisynth/voice.o \
+			src/synth/minisynthsynth.o \
 			src/synth/mt32synth.o \
 			src/synth/opl3synth.o \
 			src/synth/soundfontsynth.o \
@@ -46,6 +55,7 @@ EXTRACLEAN	+=	src/*.d src/*.o \
 			src/golem/*.d src/golem/*.o \
 			src/lcd/*.d src/lcd/*.o \
 			src/lcd/drivers/*.d src/lcd/drivers/*.o \
+			src/minisynth/*.d src/minisynth/*.o \
 			src/net/*.d src/net/*.o \
 			src/synth/*.d src/synth/*.o
 
