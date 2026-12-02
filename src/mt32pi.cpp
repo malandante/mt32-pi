@@ -33,6 +33,7 @@
 #include "lcd/drivers/ssd1306.h"
 #include "lcd/ui.h"
 #include "mt32pi.h"
+#include "golem/channelmap.h"
 #include "pwmoutput.h"
 
 #define MT32_PI_NAME "mt32-pi"
@@ -125,6 +126,8 @@ enum class TGolemParameter : u8
 	OPL3Bank     = 0x05,	// 0-127, OPL3 bank: embedded, then SD:opl3/*.wopl
 	Loudness     = 0x06,	// 0/1, synth level raised with a limiter
 	MiniSynthPatch = 0x07,	// 0-47, MiniSynth patch (SD:minisynth/patchN.txt)
+	ChannelFirst = 0x10,	// 10-1F: engine of MIDI channel 1-16 (SET_SYNTH value), 0F = active
+	ChannelLast  = 0x1F,
 };
 constexpr u8 GolemParameterQuery = 0x7F;
 
@@ -210,6 +213,7 @@ CMT32Pi::CMT32Pi(CI2CMaster* pI2CMaster, CSPIMaster* pSPIMaster, CInterruptSyste
 	  m_nRQ1NextTime(0)
 {
 	s_pThis = this;
+	golem::ClearChannelMap(m_ChannelEngine);
 }
 
 CMT32Pi::~CMT32Pi()
@@ -422,6 +426,18 @@ bool CMT32Pi::Initialize(bool bSerialMIDIAvailable)
 		}
 	}
 
+	// The mixer: channels on another engine, if it is there
+	golem::ParseChannelMap(m_pConfig->GolemChannelEngines, m_ChannelEngine);
+	for (u8 i = 0; i < 16; ++i)
+	{
+		if (m_ChannelEngine[i] != golem::ChannelDefault && !EngineSynth(m_ChannelEngine[i]))
+		{
+			LOGWARN("Channel %d: %s unavailable, plays on the active engine", i + 1,
+			        golem::ChannelEngineName(m_ChannelEngine[i]));
+			m_ChannelEngine[i] = golem::ChannelDefault;
+		}
+	}
+
 	// [golem] settings from mt32-pi.cfg or golem.cfg (.golem save)
 	if (m_pConfig->GolemVolume != 100)
 		SetMasterVolume(m_pConfig->GolemVolume);
@@ -629,14 +645,25 @@ void CMT32Pi::MainTask()
 		// Check for active sensing timeout
 		if (m_bActiveSenseFlag && (nTicks > m_nActiveSenseTime) && (nTicks - m_nActiveSenseTime) >= MSEC2HZ(ActiveSenseTimeoutMillis))
 		{
-			m_pCurrentSynth->AllSoundOff();
+			CSynthBase* Synths[golem::ChannelEngines];
+			const size_t nSynths = SynthsInUse(Synths);
+			for (size_t i = 0; i < nSynths; ++i)
+				Synths[i]->AllSoundOff();
 			m_bActiveSenseFlag = false;
 			LOGNOTE("Active sense timeout - turning notes off");
 		}
 
 		// Update power management
-		if (m_pCurrentSynth->IsActive())
-			Awaken();
+		{
+			CSynthBase* Synths[golem::ChannelEngines];
+			const size_t nSynths = SynthsInUse(Synths);
+			for (size_t i = 0; i < nSynths; ++i)
+				if (Synths[i]->IsActive())
+				{
+					Awaken();
+					break;
+				}
+		}
 
 #ifdef MONITOR_TEMPERATURE
 		if (nTicks - m_nTempUpdateTime >= MSEC2HZ(5000))
@@ -788,6 +815,9 @@ void CMT32Pi::AudioTask()
 
 	// Extra byte so that we can write to the 24-bit buffer with overlapping 32-bit writes (efficiency)
 	float FloatBuffer[nQueueSizeFrames * nChannels];
+	// The mixer: each other engine in use renders here and is added (on the
+	// heap: this core's stack already holds the two buffers above)
+	float* const MixBuffer = new float[nQueueSizeFrames * nChannels];
 	// (was 'n + bI2S ? 0 : 1', which parses as '(n + bI2S) ? 0 : 1': a zero-length
 	// array, so the conversion wrote over FloatBuffer on the stack)
 	s8 IntBuffer[nQueueSizeFrames * nBytesPerFrame + (bI2S ? 0 : 1)];
@@ -799,9 +829,17 @@ void CMT32Pi::AudioTask()
 		const size_t nFrames = nOutFrames / nOversample;
 		const size_t nWriteBytes = nOutFrames * nBytesPerFrame;
 
-		CSynthBase* const pSynth = m_pCurrentSynth;
-		pSynth->Render(FloatBuffer, nFrames);
-		pSynth->m_Declick.Process(FloatBuffer, nFrames);
+		CSynthBase* Synths[golem::ChannelEngines];
+		const size_t nSynths = SynthsInUse(Synths);
+		Synths[0]->Render(FloatBuffer, nFrames);
+		Synths[0]->m_Declick.Process(FloatBuffer, nFrames);
+		for (size_t s = 1; s < nSynths; ++s)
+		{
+			Synths[s]->Render(MixBuffer, nFrames);
+			Synths[s]->m_Declick.Process(MixBuffer, nFrames);
+			for (size_t i = 0; i < nFrames * nChannels; ++i)
+				FloatBuffer[i] += MixBuffer[i];
+		}
 
 		// Loudness: a fresh limiter each time it is switched on, so no old
 		// audio is left in its look-ahead
@@ -822,6 +860,13 @@ void CMT32Pi::AudioTask()
 		{
 			m_pNextAudio->MixInto(FloatBuffer, nFrames, nNextInputGain, nNextInputStep);
 			m_MixLimiter.Process(FloatBuffer, nFrames);
+		}
+		else if (nSynths > 1)
+		{
+			// Several engines can add up past full scale, and the 24-bit
+			// conversion below would wrap round: clip instead
+			for (size_t i = 0; i < nFrames * nChannels; ++i)
+				FloatBuffer[i] = FloatBuffer[i] > 1.0f ? 1.0f : FloatBuffer[i] < -1.0f ? -1.0f : FloatBuffer[i];
 		}
 
 		if (pQuantizer)
@@ -941,7 +986,11 @@ void CMT32Pi::OnSysExMessage(const u8* pData, size_t nSize)
 
 		if (m_USBOutMode != CConfig::TMIDIUSBOut::Bridge)
 		{
-			m_pCurrentSynth->HandleMIDISysExMessage(pData, nSize);
+			// To every engine playing: resets and the like reach them all
+			CSynthBase* Synths[golem::ChannelEngines];
+			const size_t nSynths = SynthsInUse(Synths);
+			for (size_t i = 0; i < nSynths; ++i)
+				Synths[i]->HandleMIDISysExMessage(pData, nSize);
 			AnswerMT32Request(pData, nSize);
 		}
 	}
@@ -993,7 +1042,10 @@ void CMT32Pi::OnExternalSysExMessage(const u8* pData, size_t nSize)
 		if (m_pConfig->GolemKeysToNext)
 			SendToHost(pData, nSize);
 
-		m_pCurrentSynth->HandleMIDISysExMessage(pData, nSize);
+		CSynthBase* Synths[golem::ChannelEngines];
+		const size_t nSynths = SynthsInUse(Synths);
+		for (size_t i = 0; i < nSynths; ++i)
+			Synths[i]->HandleMIDISysExMessage(pData, nSize);
 	}
 
 	Awaken();
@@ -1012,10 +1064,87 @@ void CMT32Pi::HandleShortMessage(u32 nMessage)
 	if ((nMessage & 0xFF) < 0xF0)
 		LEDOn();
 
-	m_pCurrentSynth->HandleMIDIShortMessage(nMessage);
+	// Channel messages to the channel's engine (the mixer); system messages
+	// to every engine playing
+	const u8 nStatus = nMessage & 0xFF;
+	if (nStatus < 0xF0)
+	{
+		CSynthBase* const pSynth = EngineSynth(golem::ChannelEngine(m_ChannelEngine, nStatus & 0x0F, ActiveEngine()));
+		(pSynth ? pSynth : m_pCurrentSynth)->HandleMIDIShortMessage(nMessage);
+	}
+	else
+	{
+		CSynthBase* Synths[golem::ChannelEngines];
+		const size_t nSynths = SynthsInUse(Synths);
+		for (size_t i = 0; i < nSynths; ++i)
+			Synths[i]->HandleMIDIShortMessage(nMessage);
+	}
 
 	// Wake from power saving mode if necessary
 	Awaken();
+}
+
+CSynthBase* CMT32Pi::EngineSynth(u8 nEngine) const
+{
+	switch (nEngine)
+	{
+		case static_cast<u8>(TSynth::MT32):      return m_pMT32Synth;
+		case static_cast<u8>(TSynth::SoundFont): return m_pSoundFontSynth;
+		case static_cast<u8>(TSynth::OPL3):      return m_pOPL3Synth;
+		case static_cast<u8>(TSynth::MiniSynth): return m_pMiniSynth;
+		default:                                 return nullptr;
+	}
+}
+
+u8 CMT32Pi::ActiveEngine() const
+{
+	for (u8 i = 0; i < golem::ChannelEngines; ++i)
+		if (m_pCurrentSynth && EngineSynth(i) == m_pCurrentSynth)
+			return i;
+	return 0x7F;
+}
+
+size_t CMT32Pi::SynthsInUse(CSynthBase** pSynths) const
+{
+	size_t n = 0;
+	pSynths[n++] = m_pCurrentSynth;
+	const unsigned nInUse = golem::EnginesInUse(m_ChannelEngine, ActiveEngine());
+	for (u8 i = 0; i < golem::ChannelEngines; ++i)
+	{
+		CSynthBase* const pSynth = EngineSynth(i);
+		if ((nInUse & (1u << i)) && pSynth && pSynth != m_pCurrentSynth)
+			pSynths[n++] = pSynth;
+	}
+	return n;
+}
+
+// 0 when nEngine can play a channel, otherwise the Golem error
+u8 CMT32Pi::CheckChannelEngine(u8 nEngine) const
+{
+	if (nEngine == golem::ChannelDefault)
+		return 0;
+	if (nEngine >= golem::ChannelEngines)
+		return static_cast<u8>(TGolemError::InvalidParameter);
+	return EngineSynth(nEngine) ? 0 : static_cast<u8>(TGolemError::Unavailable);
+}
+
+void CMT32Pi::SetChannelEngine(u8 nChannel, u8 nEngine)
+{
+	nChannel &= 0x0F;
+	const u8 nActive = ActiveEngine();
+	const u8 nOld = golem::ChannelEngine(m_ChannelEngine, nChannel, nActive);
+	m_ChannelEngine[nChannel] = nEngine;
+
+	// Nothing left hanging on the engine the channel leaves: sustain off and
+	// All Notes Off on that channel
+	CSynthBase* const pOld = EngineSynth(nOld);
+	if (pOld && nOld != golem::ChannelEngine(m_ChannelEngine, nChannel, nActive))
+	{
+		pOld->HandleMIDIShortMessage(0xB0 | nChannel | (64 << 8));
+		pOld->HandleMIDIShortMessage(0xB0 | nChannel | (123 << 8));
+	}
+
+	LCDLog(TLCDLogType::Notice, "Ch %d: %s", nChannel + 1, golem::ChannelEngineName(nEngine));
 }
 
 void CMT32Pi::QueueUSBShortMessage(u32 nMessage)
@@ -1430,6 +1559,17 @@ bool CMT32Pi::ParseGolemSysEx(const u8* pData, size_t nSize)
 				return true;
 			}
 
+			// The mixer: only engine numbers, or 0F, and only engines there
+			if (!bQuery && nParameter >= static_cast<u8>(TGolemParameter::ChannelFirst) &&
+			    nParameter <= static_cast<u8>(TGolemParameter::ChannelLast))
+			{
+				if (const u8 nError = CheckChannelEngine(nValue))
+				{
+					SendGolemError(nTransaction, nCommand, nError);
+					return true;
+				}
+			}
+
 			SendGolemResponse(nTransaction, static_cast<u8>(TGolemResponse::Accepted), nCommand);
 			if (!bQuery)
 				SetGolemParameter(nParameter, nValue);
@@ -1479,7 +1619,7 @@ bool CMT32Pi::SaveGolemSettings()
 	static const char* const USBOutNames[] = {"off", "on", "bridge"};
 	static const char* const ROMSetNames[] = {"old", "new", "cm32l"};
 
-	char Text[768];
+	char Text[1024];
 	int n = snprintf(Text, sizeof(Text),
 	                 "# golem.cfg: written by .golem save and read after mt32-pi.cfg,\n"
 	                 "# whose values it overrides. .golem save clear deletes it.\n"
@@ -1518,6 +1658,11 @@ bool CMT32Pi::SaveGolemSettings()
 	              m_pConfig->GolemKeysToNext ? "on" : "off", m_bLoudness ? "on" : "off");
 	if (m_pSoundFontSynth && m_pSoundFontSynth->HasEffectsSet())
 		n += snprintf(Text + n, sizeof(Text) - n, "effects = %d\n", m_pSoundFontSynth->GetEffects() ? 1 : 0);
+	{
+		char Map[256];
+		golem::FormatChannelMap(m_ChannelEngine, Map, sizeof(Map));
+		n += snprintf(Text + n, sizeof(Text) - n, "channel_engines = %s\n", Map);
+	}
 
 	if (n <= 0 || n >= static_cast<int>(sizeof(Text)))
 		return false;
@@ -1603,6 +1748,14 @@ bool CMT32Pi::GetGolemParameterLimits(u8 nParameter, u8& nMax, bool& bAvailable)
 			return true;
 
 		default:
+			// The mixer: engine of channel 1-16; which values exist is
+			// CheckChannelEngine's job
+			if (nParameter >= static_cast<u8>(TGolemParameter::ChannelFirst) &&
+			    nParameter <= static_cast<u8>(TGolemParameter::ChannelLast))
+			{
+				nMax = golem::ChannelDefault;
+				return true;
+			}
 			return false;
 	}
 }
@@ -1619,7 +1772,11 @@ u8 CMT32Pi::GetGolemParameter(u8 nParameter)
 		case TGolemParameter::Loudness:     return m_bLoudness;
 		case TGolemParameter::OPL3Bank:     return m_pOPL3Synth ? static_cast<u8>(m_pOPL3Synth->GetBank()) : 0;
 		case TGolemParameter::MiniSynthPatch: return m_pMiniSynth ? static_cast<u8>(m_pMiniSynth->GetPatch()) : 0;
-		default:                            return 0;
+		default:
+			if (nParameter >= static_cast<u8>(TGolemParameter::ChannelFirst) &&
+			    nParameter <= static_cast<u8>(TGolemParameter::ChannelLast))
+				return m_ChannelEngine[nParameter - static_cast<u8>(TGolemParameter::ChannelFirst)];
+			return 0;
 	}
 }
 
@@ -1665,6 +1822,12 @@ void CMT32Pi::SetGolemParameter(u8 nParameter, u8 nValue)
 		case TGolemParameter::MiniSynthPatch:
 			m_pMiniSynth->SetPatch(nValue);
 			m_pMiniSynth->ReportStatus();
+			break;
+
+		default:
+			if (nParameter >= static_cast<u8>(TGolemParameter::ChannelFirst) &&
+			    nParameter <= static_cast<u8>(TGolemParameter::ChannelLast))
+				SetChannelEngine(nParameter - static_cast<u8>(TGolemParameter::ChannelFirst), nValue);
 			break;
 	}
 }
