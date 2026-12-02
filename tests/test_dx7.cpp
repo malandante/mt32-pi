@@ -89,8 +89,8 @@ static void PackVoice(const uint8_t* v, uint8_t* p)
 static void NamedVoice(uint8_t Voice[DX7::VoiceSize], const char* pName, uint8_t nCoarse = 1)
 {
 	DX7::InitVoice(Voice);
-	char Name[11];
-	std::snprintf(Name, sizeof(Name), "%-10s", pName);
+	char Name[32];
+	std::snprintf(Name, sizeof(Name), "%-10.10s", pName);
 	std::memcpy(Voice + 145, Name, 10);
 	Voice[5 * 21 + 18] = nCoarse;
 }
@@ -127,9 +127,9 @@ static std::vector<uint8_t> Cartridge(unsigned nCartridge, bool bDump)
 
 static bool NameIs(DX7::CEngine& Engine, unsigned nChannel, const char* pName)
 {
-	char Name[11], Want[11];
+	char Name[11], Want[32];
 	Engine.GetVoiceName(nChannel, Name);
-	std::snprintf(Want, sizeof(Want), "%-10s", pName);
+	std::snprintf(Want, sizeof(Want), "%-10.10s", pName);
 	return std::strcmp(Name, Want) == 0;
 }
 
