@@ -43,7 +43,7 @@ CMiniSynthSynth::CMiniSynthSynth(unsigned int nSampleRate)
 	: CSynthBase(nSampleRate),
 	  m_pEngine(nullptr),
 	  m_nVolume(100),
-	  m_nGain(1.0f),
+	  m_nGain(0.8f),
 	  m_nPatchFiles(0),
 	  m_bActive(false),
 	  m_nSilentFrames(0)

@@ -119,7 +119,7 @@ END_SECTION
 // start-up (0-47; SD:minisynth/patchN.txt, MiniSynth Pi's files)
 BEGIN_SECTION(minisynth)
 CFG(voices,			int,				MiniSynthVoices,			16						)
-CFG(gain,			float,				MiniSynthGain,				1.0f						)
+CFG(gain,			float,				MiniSynthGain,				0.8f						)
 CFG(patch,			int,				MiniSynthPatch,				0						)
 END_SECTION
 
