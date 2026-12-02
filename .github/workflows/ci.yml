@@ -103,6 +103,19 @@ jobs:
           g++ -std=c++14 -O2 -Wall -Wextra -Werror -Iinclude tests/test_minisynth.cpp src/minisynth/*.cpp -o test_minisynth
           ./test_minisynth
 
+      - name: DX7 engine (tuning, MIDI, cartridges, SysEx, render blocks)
+        run: |
+          git submodule update --init --depth 1 external/synth_dexed
+          mkdir -p build-dx7-host
+          for f in EngineMkI EngineMsfa EngineOpl PluginFx dexed dx7note env exp2 fm_core fm_op_kernel freqlut lfo \
+                   pitchenv porta sin; do
+            g++ -std=c++14 -O2 -w -D__circle__ -Itests/host -Iinclude/dx7 -Iexternal/synth_dexed/src \
+              -c external/synth_dexed/src/$f.cpp -o build-dx7-host/$f.o
+          done
+          g++ -std=c++14 -O2 -Wall -Wextra -Werror -D__circle__ -Itests/host -Iinclude -Iinclude/dx7 \
+            -isystem external/synth_dexed/src tests/test_dx7.cpp build-dx7-host/*.o -o test_dx7
+          ./test_dx7
+
       - name: Sound-parameter protocol (OPL3 working bank, WOPLX, framing)
         run: |
           g++ -std=c++14 -Wall -Wextra -Werror -Iinclude -Iexternal/libadlmidi/include -Iexternal/libadlmidi/src/wopl \

@@ -35,6 +35,8 @@ int main()
 	      "'1:minisynth, 10:soundfont'");
 	Check(ParseChannelMap("  16:opl3,2:mt32 ", Map) == 2 && Map[15] == 2 && Map[1] == 0 && AllDefault(Map, 15, 1),
 	      "spaces and commas, any order");
+	Check(ParseChannelMap("2:dx7, 3:DX7", Map) == 1 && Map[1] == 4 && AllDefault(Map, 1), "'2:dx7' (lower case only)");
+	Check(EnginesInUse(Map, 0) == 0b10001, "in use: DX7 is bit 4");
 	Check(ParseChannelMap("1:minisynth 1:default", Map) == 2 && AllDefault(Map), "a later entry wins, default included");
 	Check(ParseChannelMap("0:opl3, 17:opl3, 1:organ, x:opl3, 3opl3, :opl3, 4:, 5:OPL3", Map) == 0 && AllDefault(Map),
 	      "nonsense is skipped");

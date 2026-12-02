@@ -125,7 +125,9 @@ enum class TGolemParameter : u8
 	KeysToNext   = 0x04,	// 0/1, USB MIDI input also to the Next (GPIO serial)
 	OPL3Bank     = 0x05,	// 0-127, OPL3 bank: embedded, then SD:opl3/*.wopl
 	Loudness     = 0x06,	// 0/1, synth level raised with a limiter
-	MiniSynthPatch = 0x07,	// 0-47, MiniSynth patch (SD:minisynth/patchN.txt)
+	Patch        = 0x07,	// the active engine's: DX7 program 0-127 (all channels), otherwise
+				// MiniSynth patch 0-47 (SD:minisynth/patchN.txt)
+	DX7Cartridge = 0x08,	// 0-127, DX7 cartridge of all channels (SD:dx7/*.syx)
 	ChannelFirst = 0x10,	// 10-1F: engine of MIDI channel 1-16 (SET_SYNTH value), 0F = active
 	ChannelLast  = 0x1F,
 };
@@ -203,6 +205,7 @@ CMT32Pi::CMT32Pi(CI2CMaster* pI2CMaster, CSPIMaster* pSPIMaster, CInterruptSyste
 	  m_pSoundFontSynth(nullptr),
 	  m_pOPL3Synth(nullptr),
 	  m_pMiniSynth(nullptr),
+	  m_pDX7Synth(nullptr),
 
 	  m_ExternalMIDIParser(this),
 	  m_USBSerialMIDIParser(this),
@@ -396,6 +399,9 @@ bool CMT32Pi::Initialize(bool bSerialMIDIAvailable)
 	LCDLog(TLCDLogType::Startup, "Init MiniSynth");
 	InitMiniSynth();
 
+	LCDLog(TLCDLogType::Startup, "Init DX7");
+	InitDX7Synth();
+
 	// Set initial synthesizer
 	if (m_pConfig->SystemDefaultSynth == CConfig::TSystemDefaultSynth::MT32)
 		m_pCurrentSynth = m_pMT32Synth;
@@ -405,6 +411,8 @@ bool CMT32Pi::Initialize(bool bSerialMIDIAvailable)
 		m_pCurrentSynth = m_pOPL3Synth;
 	else if (m_pConfig->SystemDefaultSynth == CConfig::TSystemDefaultSynth::MiniSynth)
 		m_pCurrentSynth = m_pMiniSynth;
+	else if (m_pConfig->SystemDefaultSynth == CConfig::TSystemDefaultSynth::DX7)
+		m_pCurrentSynth = m_pDX7Synth;
 
 	if (!m_pCurrentSynth)
 	{
@@ -419,6 +427,8 @@ bool CMT32Pi::Initialize(bool bSerialMIDIAvailable)
 			m_pCurrentSynth = m_pOPL3Synth;
 		else if (m_pMiniSynth)
 			m_pCurrentSynth = m_pMiniSynth;
+		else if (m_pDX7Synth)
+			m_pCurrentSynth = m_pDX7Synth;
 		else
 		{
 			LOGPANIC("No synths available; ROMs/SoundFonts not found");
@@ -600,6 +610,25 @@ bool CMT32Pi::InitMiniSynth()
 	}
 
 	m_pMiniSynth->SetUserInterface(&m_UserInterface);
+
+	return true;
+}
+
+bool CMT32Pi::InitDX7Synth()
+{
+	assert(m_pDX7Synth == nullptr);
+
+	// Needs no files: with no cartridge in SD:dx7 every channel plays INIT VOICE
+	m_pDX7Synth = new CDX7Synth(m_pConfig->AudioSampleRate);
+	if (!m_pDX7Synth->Initialize())
+	{
+		LOGWARN("DX7 init failed");
+		delete m_pDX7Synth;
+		m_pDX7Synth = nullptr;
+		return false;
+	}
+
+	m_pDX7Synth->SetUserInterface(&m_UserInterface);
 
 	return true;
 }
@@ -1092,6 +1121,7 @@ CSynthBase* CMT32Pi::EngineSynth(u8 nEngine) const
 		case static_cast<u8>(TSynth::SoundFont): return m_pSoundFontSynth;
 		case static_cast<u8>(TSynth::OPL3):      return m_pOPL3Synth;
 		case static_cast<u8>(TSynth::MiniSynth): return m_pMiniSynth;
+		case static_cast<u8>(TSynth::DX7):       return m_pDX7Synth;
 		default:                                 return nullptr;
 	}
 }
@@ -1259,6 +1289,8 @@ void CMT32Pi::SetUSBOutMode(CConfig::TMIDIUSBOut Mode)
 			m_pOPL3Synth->AllSoundOff();
 		if (m_pMiniSynth)
 			m_pMiniSynth->AllSoundOff();
+		if (m_pDX7Synth)
+			m_pDX7Synth->AllSoundOff();
 	}
 
 	const char* pModeName = Mode == CConfig::TMIDIUSBOut::Off    ? "off" :
@@ -1416,7 +1448,7 @@ bool CMT32Pi::ParseGolemSysEx(const u8* pData, size_t nSize)
 			}
 
 			const u8 nSynth = pData[8];
-			if (nSynth > static_cast<u8>(TSynth::MiniSynth))
+			if (nSynth > static_cast<u8>(TSynth::DX7))
 			{
 				SendGolemError(nTransaction, nCommand, static_cast<u8>(TGolemError::InvalidParameter));
 				return true;
@@ -1429,6 +1461,8 @@ bool CMT32Pi::ParseGolemSysEx(const u8* pData, size_t nSize)
 				pRequestedSynth = m_pOPL3Synth;
 			else if (nSynth == static_cast<u8>(TSynth::MiniSynth))
 				pRequestedSynth = m_pMiniSynth;
+			else if (nSynth == static_cast<u8>(TSynth::DX7))
+				pRequestedSynth = m_pDX7Synth;
 			else
 				pRequestedSynth = m_pSoundFontSynth;
 			if (pRequestedSynth == nullptr)
@@ -1628,6 +1662,7 @@ bool CMT32Pi::SaveGolemSettings()
 	                 m_pCurrentSynth == m_pSoundFontSynth ? "soundfont" :
 	                 m_pCurrentSynth == m_pOPL3Synth      ? "opl3" :
 	                 m_pCurrentSynth == m_pMiniSynth      ? "minisynth" :
+	                 m_pCurrentSynth == m_pDX7Synth       ? "dx7" :
 	                                                        "mt32",
 	                 USBOutNames[static_cast<u8>(m_USBOutMode)],
 	                 m_pConfig->MIDIUSBInThru ? "on" : "off");
@@ -1653,6 +1688,10 @@ bool CMT32Pi::SaveGolemSettings()
 
 	if (m_pMiniSynth)
 		n += snprintf(Text + n, sizeof(Text) - n, "\n[minisynth]\npatch = %u\n", m_pMiniSynth->GetPatch());
+
+	if (m_pDX7Synth)
+		n += snprintf(Text + n, sizeof(Text) - n, "\n[dx7]\ncartridge = %u\npatch = %u\n",
+		              m_pDX7Synth->GetCartridge(), m_pDX7Synth->GetProgram());
 
 	n += snprintf(Text + n, sizeof(Text) - n, "\n[golem]\nvolume = %d\nkeys = %s\nloudness = %s\n", m_nMasterVolume,
 	              m_pConfig->GolemKeysToNext ? "on" : "off", m_bLoudness ? "on" : "off");
@@ -1742,9 +1781,23 @@ bool CMT32Pi::GetGolemParameterLimits(u8 nParameter, u8& nMax, bool& bAvailable)
 			bAvailable = m_pOPL3Synth != nullptr;
 			return true;
 
-		case TGolemParameter::MiniSynthPatch:
-			nMax = static_cast<u8>(m_pMiniSynth ? m_pMiniSynth->GetPatchCount() - 1 : 47);
-			bAvailable = m_pMiniSynth != nullptr;
+		case TGolemParameter::Patch:
+			if (m_pCurrentSynth == m_pDX7Synth && m_pDX7Synth)
+			{
+				nMax = 127;
+				bAvailable = true;
+			}
+			else
+			{
+				nMax = static_cast<u8>(m_pMiniSynth ? m_pMiniSynth->GetPatchCount() - 1 : 47);
+				bAvailable = m_pMiniSynth != nullptr;
+			}
+			return true;
+
+		case TGolemParameter::DX7Cartridge:
+			// Unavailable also with no cartridge to choose
+			nMax = static_cast<u8>(m_pDX7Synth && m_pDX7Synth->GetCartridgeCount() ? m_pDX7Synth->GetCartridgeCount() - 1 : 0);
+			bAvailable = m_pDX7Synth != nullptr && m_pDX7Synth->GetCartridgeCount() > 0;
 			return true;
 
 		default:
@@ -1771,7 +1824,11 @@ u8 CMT32Pi::GetGolemParameter(u8 nParameter)
 		case TGolemParameter::KeysToNext:   return m_pConfig->GolemKeysToNext;
 		case TGolemParameter::Loudness:     return m_bLoudness;
 		case TGolemParameter::OPL3Bank:     return m_pOPL3Synth ? static_cast<u8>(m_pOPL3Synth->GetBank()) : 0;
-		case TGolemParameter::MiniSynthPatch: return m_pMiniSynth ? static_cast<u8>(m_pMiniSynth->GetPatch()) : 0;
+		case TGolemParameter::Patch:
+			if (m_pCurrentSynth == m_pDX7Synth && m_pDX7Synth)
+				return static_cast<u8>(m_pDX7Synth->GetProgram());
+			return m_pMiniSynth ? static_cast<u8>(m_pMiniSynth->GetPatch()) : 0;
+		case TGolemParameter::DX7Cartridge: return m_pDX7Synth ? static_cast<u8>(m_pDX7Synth->GetCartridge()) : 0;
 		default:
 			if (nParameter >= static_cast<u8>(TGolemParameter::ChannelFirst) &&
 			    nParameter <= static_cast<u8>(TGolemParameter::ChannelLast))
@@ -1819,9 +1876,22 @@ void CMT32Pi::SetGolemParameter(u8 nParameter, u8 nValue)
 				LCDLog(TLCDLogType::Notice, "OPL3 bank %d", nValue);
 			break;
 
-		case TGolemParameter::MiniSynthPatch:
-			m_pMiniSynth->SetPatch(nValue);
-			m_pMiniSynth->ReportStatus();
+		case TGolemParameter::Patch:
+			if (m_pCurrentSynth == m_pDX7Synth && m_pDX7Synth)
+			{
+				m_pDX7Synth->SetProgram(nValue);
+				m_pDX7Synth->ReportStatus();
+			}
+			else
+			{
+				m_pMiniSynth->SetPatch(nValue);
+				m_pMiniSynth->ReportStatus();
+			}
+			break;
+
+		case TGolemParameter::DX7Cartridge:
+			m_pDX7Synth->SetCartridge(nValue);
+			m_pDX7Synth->ReportStatus();
 			break;
 
 		default:
@@ -1889,6 +1959,8 @@ void CMT32Pi::SendGolemStatus(u8 nTransaction)
 		nAvailability |= 1 << 2;
 	if (m_pMiniSynth)
 		nAvailability |= 1 << 3;
+	if (m_pDX7Synth)
+		nAvailability |= 1 << 4;
 
 	u8 nSynth = 0x7F;
 	if (m_pCurrentSynth == m_pMT32Synth && m_pMT32Synth)
@@ -1899,6 +1971,8 @@ void CMT32Pi::SendGolemStatus(u8 nTransaction)
 		nSynth = static_cast<u8>(TSynth::OPL3);
 	else if (m_pCurrentSynth == m_pMiniSynth && m_pMiniSynth)
 		nSynth = static_cast<u8>(TSynth::MiniSynth);
+	else if (m_pCurrentSynth == m_pDX7Synth && m_pDX7Synth)
+		nSynth = static_cast<u8>(TSynth::DX7);
 
 	u8 nROMSet = 0x7F;
 	if (m_pMT32Synth)
@@ -2226,6 +2300,8 @@ void CMT32Pi::ProcessEventQueue()
 					m_pOPL3Synth->AllSoundOff();
 				if (m_pMiniSynth)
 					m_pMiniSynth->AllSoundOff();
+				if (m_pDX7Synth)
+					m_pDX7Synth->AllSoundOff();
 				break;
 
 			case TEventType::DisplayImage:
@@ -2252,8 +2328,8 @@ void CMT32Pi::ProcessButtonEvent(const TButtonEvent& Event)
 
 	if (Event.Button == TButton::Button1 && !Event.bRepeat)
 	{
-		// Next available synth: MT-32, SoundFont, OPL3, MiniSynth
-		CSynthBase* const Synths[] = {m_pMT32Synth, m_pSoundFontSynth, m_pOPL3Synth, m_pMiniSynth};
+		// Next available synth: MT-32, SoundFont, OPL3, MiniSynth, DX7
+		CSynthBase* const Synths[] = {m_pMT32Synth, m_pSoundFontSynth, m_pOPL3Synth, m_pMiniSynth, m_pDX7Synth};
 		constexpr size_t nSynths = sizeof(Synths) / sizeof(Synths[0]);
 		size_t nCurrent = 0;
 		while (nCurrent < nSynths && Synths[nCurrent] != m_pCurrentSynth)
@@ -2284,6 +2360,12 @@ void CMT32Pi::ProcessButtonEvent(const TButtonEvent& Event)
 			// Next MiniSynth patch
 			m_pMiniSynth->SetPatch((m_pMiniSynth->GetPatch() + 1) % m_pMiniSynth->GetPatchCount());
 			m_pMiniSynth->ReportStatus();
+		}
+		else if (m_pCurrentSynth == m_pDX7Synth)
+		{
+			// Next DX7 program on every channel
+			m_pDX7Synth->SetProgram((m_pDX7Synth->GetProgram() + 1) % 128);
+			m_pDX7Synth->ReportStatus();
 		}
 		else
 		{
@@ -2333,6 +2415,8 @@ void CMT32Pi::SwitchSynth(TSynth NewSynth)
 		pNewSynth = m_pOPL3Synth;
 	else if (NewSynth == TSynth::MiniSynth)
 		pNewSynth = m_pMiniSynth;
+	else if (NewSynth == TSynth::DX7)
+		pNewSynth = m_pDX7Synth;
 
 	if (pNewSynth == nullptr)
 	{
@@ -2351,7 +2435,8 @@ void CMT32Pi::SwitchSynth(TSynth NewSynth)
 	const char* pMode = NewSynth == TSynth::MT32      ? "MT-32 mode" :
 	                    NewSynth == TSynth::SoundFont ? "SoundFont mode" :
 	                    NewSynth == TSynth::OPL3      ? "OPL3 mode" :
-	                                                    "MiniSynth mode";
+	                    NewSynth == TSynth::MiniSynth ? "MiniSynth mode" :
+	                                                    "DX7 mode";
 	LOGNOTE("Switching to %s", pMode);
 	LCDLog(TLCDLogType::Notice, pMode);
 }
@@ -2417,8 +2502,11 @@ void CMT32Pi::SetMasterVolume(s32 nVolume)
 		m_pOPL3Synth->SetMasterVolume(m_nMasterVolume);
 	if (m_pMiniSynth)
 		m_pMiniSynth->SetMasterVolume(m_nMasterVolume);
+	if (m_pDX7Synth)
+		m_pDX7Synth->SetMasterVolume(m_nMasterVolume);
 
-	if (m_pCurrentSynth == m_pSoundFontSynth || m_pCurrentSynth == m_pOPL3Synth || m_pCurrentSynth == m_pMiniSynth)
+	if (m_pCurrentSynth == m_pSoundFontSynth || m_pCurrentSynth == m_pOPL3Synth || m_pCurrentSynth == m_pMiniSynth ||
+	    m_pCurrentSynth == m_pDX7Synth)
 		LCDLog(TLCDLogType::Notice, "Volume: %d", m_nMasterVolume);
 }
 

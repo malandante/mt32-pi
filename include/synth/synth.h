@@ -29,6 +29,7 @@ enum class TSynth
 	SoundFont,
 	OPL3,
 	MiniSynth,
+	DX7,
 };
 
 #endif
