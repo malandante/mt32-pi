@@ -161,7 +161,17 @@ Capabilities form a 14-bit bitmap:
 
 Availability bit 0 means MT-32/Munt is available; bit 1 means
 SoundFont/FluidSynth is available; bit 2 means OPL3/libADLMIDI is available;
-bit 3 means MiniSynth (virtual analogue) is available. Synth and ROM use the values listed above.
+bit 3 means MiniSynth (virtual analogue) is available.
+
+### The mixer: `SET_PARAMETER` `10`-`1F`
+
+Parameter `10` + *n* is the engine of MIDI channel *n* + 1: a `SET_SYNTH`
+value (`00`-`03`), or `0F` for the active engine (the default). Channel
+messages go to their channel's engine; system messages and SysEx go to every
+engine playing, and the engines playing are summed. `05` if the engine is not
+there, `04` for any other value. Changing a channel's engine sends sustain off
+and All Notes Off on that channel to the engine it leaves. `SAVE` writes the
+map as `[golem] channel_engines`. Synth and ROM use the values listed above.
 The SoundFont index is a 14-bit `low7 high7` value. Unavailable or unknown state
 is represented by `7F` for synth/ROM and `7F 7F` for SoundFont.
 
@@ -195,7 +205,8 @@ and they have their own replies (`44 INFO`, `45 DATA`) and error codes
 - area `02`: the OPL3 bank directory and header;
 - area `04`: the MT-32's ROM timbres, read-only: timbre *n* (0-191, A1-B64
   then the rhythm timbres) at *n* x `02 00`, 256 bytes each;
-- area `10`: settings, section `00` (the `SET_PARAMETER` values at `00`-`07`,
+- area `10`: settings, section `00` (the `SET_PARAMETER` values at `00`-`07`
+  and `10`-`1F`,
   read-only state at `20`-`26`), section `01` (MT-32 gain and reverb gain
   x100, resampler quality 0-4, reversed stereo, reverb 0 as the music says /
   1 forced off / 2 forced on), section `02` (FluidSynth: reverb on/off, room

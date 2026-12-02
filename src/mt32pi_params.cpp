@@ -46,7 +46,8 @@ namespace
 constexpr u32 Section(u32 nAddress) { return nAddress >> 14; }
 
 // Area 10 parameters (sound-params.md 8.1, 8.3)
-constexpr u32 SetParameterLast = 0x07; // SET_PARAMETER 00-07: volume ... MiniSynth patch
+constexpr u8 GolemErrorUnavailable = 0x05; // as CheckChannelEngine returns it (Golem ERROR 05)
+constexpr u32 SetParameterLast = 0x1F; // SET_PARAMETER 00-07 (volume ... MiniSynth patch), 10-1F (mixer)
 constexpr u32 GeneralSynth = 0x20, GeneralROM = 0x21, GeneralSFLow = 0x22, GeneralSFHigh = 0x23,
               GeneralUSBOut = 0x24, GeneralUSBCount = 0x25, GeneralEngines = 0x26;
 constexpr u32 OPL3Emulator = 0x00, OPL3Chips = 0x01, OPL3GainLow = 0x03, OPL3GainHigh = 0x04;
@@ -293,6 +294,11 @@ u8 CMT32Pi::WriteSettings(u32 nAddress, const u8* p, size_t n, size_t& nBad)
 				return golem::param::Unavailable;
 			if (p[i] > nMax)
 				return golem::param::BadValue;
+			if (pp >= 0x10 && pp <= 0x1F)
+			{
+				if (const u8 nError = CheckChannelEngine(p[i]))
+					return nError == GolemErrorUnavailable ? golem::param::Unavailable : golem::param::BadValue;
+			}
 		}
 		else if (nSection == 3)
 		{
