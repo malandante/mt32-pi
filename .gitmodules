@@ -17,3 +17,6 @@
 [submodule "external/libadlmidi"]
 	path = external/libadlmidi
 	url = https://github.com/Wohlstand/libADLMIDI.git
+[submodule "external/synth_dexed"]
+	path = external/synth_dexed
+	url = https://github.com/probonopd/Synth_Dexed.git

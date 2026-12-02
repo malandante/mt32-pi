@@ -44,6 +44,7 @@ OBJS		:=	src/config.o \
 			src/minisynth/patch.o \
 			src/minisynth/reverbmodule.o \
 			src/minisynth/voice.o \
+			src/synth/dx7synth.o \
 			src/synth/minisynthsynth.o \
 			src/synth/mt32synth.o \
 			src/synth/opl3synth.o \
@@ -58,6 +59,22 @@ EXTRACLEAN	+=	src/*.d src/*.o \
 			src/minisynth/*.d src/minisynth/*.o \
 			src/net/*.d src/net/*.o \
 			src/synth/*.d src/synth/*.o
+
+#
+# Synth_Dexed (DX7 engine). Its sources warn, so not with -Werror; include/dx7
+# (its stand-in for CMSIS's arm_math.h) only for them and the engine.
+#
+SYNTHDEXEDHOME	=	external/synth_dexed/src
+SYNTHDEXEDOBJS	:=	$(addprefix $(SYNTHDEXEDHOME)/, \
+			EngineMkI.o EngineMsfa.o EngineOpl.o PluginFx.o dexed.o dx7note.o env.o exp2.o \
+			fm_core.o fm_op_kernel.o freqlut.o lfo.o pitchenv.o porta.o sin.o)
+OBJS		+=	$(SYNTHDEXEDOBJS)
+EXTRACLEAN	+=	$(SYNTHDEXEDHOME)/*.d $(SYNTHDEXEDHOME)/*.o
+# Also for their .d files, which Circle makes in a rule of their own. Its
+# headers as system ones: the engine includes them under -Werror.
+DX7OBJS		:=	$(SYNTHDEXEDOBJS) src/synth/dx7synth.o
+$(SYNTHDEXEDOBJS) $(SYNTHDEXEDOBJS:.o=.d): CFLAGS += -w
+$(DX7OBJS) $(DX7OBJS:.o=.d): INCLUDE += -I include/dx7 -isystem $(SYNTHDEXEDHOME)
 
 #
 # inih
