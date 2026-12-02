@@ -67,6 +67,7 @@
 #include "ringbuffer.h"
 #include "synth/mt32romset.h"
 #include "synth/mt32synth.h"
+#include "synth/minisynthsynth.h"
 #include "synth/opl3synth.h"
 #include "synth/soundfontsynth.h"
 #include "synth/synth.h"
@@ -154,6 +155,7 @@ private:
 	bool InitMT32Synth();
 	bool InitSoundFontSynth();
 	bool InitOPL3Synth();
+	bool InitMiniSynth();
 
 	// Tasks for specific CPU cores
 	void MainTask();
@@ -300,6 +302,7 @@ private:
 	CMT32Synth* m_pMT32Synth;
 	CSoundFontSynth* m_pSoundFontSynth;
 	COPL3Synth* m_pOPL3Synth;
+	CMiniSynthSynth* m_pMiniSynth;
 
 	// MIDI receive buffer
 	CRingBuffer<u8, MIDIRxBufferSize> m_MIDIRxBuffer;
