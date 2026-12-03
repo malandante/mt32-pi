@@ -50,7 +50,7 @@ value completes successfully.
 | Value | Command | Payload |
 | --- | --- | --- |
 | `00` | `GET_STATUS` | none |
-| `01` | `SET_SYNTH` | `00` MT-32/Munt, `01` SoundFont/FluidSynth, `02` OPL3/libADLMIDI, `03` MiniSynth, `04` DX7 |
+| `01` | `SET_SYNTH` | `00` MT-32/Munt, `01` SoundFont/FluidSynth, `02` OPL3/libADLMIDI, `03` MiniSynth, `04` DX7, `05` drums |
 | `02` | `SET_ROM_SET` | `00` MT-32 old, `01` MT-32 new, `02` CM-32L |
 | `03` | `SET_SOUNDFONT` | 14-bit index as `low7 high7`; currently 0–511 |
 | `04` | `SET_USB_OUT` | `00` off, `01` on, `02` bridge, `7F` report only |
@@ -162,13 +162,15 @@ Capabilities form a 14-bit bitmap:
 Availability bit 0 means MT-32/Munt is available; bit 1 means
 SoundFont/FluidSynth is available; bit 2 means OPL3/libADLMIDI is available;
 bit 3 means MiniSynth (virtual analogue) is available; bit 4 means DX7
-(Synth_Dexed) is available.
+(Synth_Dexed) is available; bit 5 means the drum machine is available.
 
 ### Patch and DX7 cartridge: `SET_PARAMETER` `07` and `08`
 
 Parameter `07` is the active engine's patch: with DX7 active, the program
 (`00`-`7F`) of all 16 channels, voice 0-31 of the channel's cartridge and the
-three after it; otherwise the MiniSynth patch (`00`-`2F`). Parameter `08` is
+three after it; with the drums active, the kit of all 16 channels (`00` Golem's
+own, then the folders of `SD:drums`; `04` past the last); otherwise the
+MiniSynth patch (`00`-`2F`). Parameter `08` is
 the DX7 cartridge of all 16 channels (`00`-`7F`, the `.syx` files of
 `SD:dx7` in name order); `05` with no cartridge on the card, `04` past the
 last one. Both report with `7F` and are written by `SAVE` as `[dx7]
@@ -177,7 +179,7 @@ cartridge` and `patch`.
 ### The mixer: `SET_PARAMETER` `10`-`1F`
 
 Parameter `10` + *n* is the engine of MIDI channel *n* + 1: a `SET_SYNTH`
-value (`00`-`04`), or `0F` for the active engine (the default). Channel
+value (`00`-`05`), or `0F` for the active engine (the default). Channel
 messages go to their channel's engine; system messages and SysEx go to every
 engine playing, and the engines playing are summed. `05` if the engine is not
 there, `04` for any other value. Changing a channel's engine sends sustain off

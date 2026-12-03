@@ -30,6 +30,7 @@ enum class TSynth
 	OPL3,
 	MiniSynth,
 	DX7,
+	Drums,
 };
 
 #endif

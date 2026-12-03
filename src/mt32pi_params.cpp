@@ -107,7 +107,7 @@ golem::ParamInfo CMT32Pi::Info()
 	}
 
 	Info.Engines   = (m_pMT32Synth ? 1 : 0) | (m_pSoundFontSynth ? 2 : 0) | (m_pOPL3Synth ? 4 : 0) | (m_pMiniSynth ? 8 : 0) |
-	                 (m_pDX7Synth ? 16 : 0);
+	                 (m_pDX7Synth ? 16 : 0) | (m_pDrumSynth ? 32 : 0);
 	Info.Functions = golem::param::FnAreas;
 	if (m_pMT32Synth)
 		Info.Functions |= golem::param::FnMT32RQ1 | golem::param::FnROMTimbres;
@@ -168,7 +168,8 @@ u8 CMT32Pi::ReadSetting(u32 nSection, u32 p, u8& v)
 		switch (p)
 		{
 			case GeneralSynth:
-				v = m_pCurrentSynth == m_pDX7Synth && m_pDX7Synth             ? static_cast<u8>(TSynth::DX7) :
+				v = m_pCurrentSynth == m_pDrumSynth && m_pDrumSynth           ? static_cast<u8>(TSynth::Drums) :
+				    m_pCurrentSynth == m_pDX7Synth && m_pDX7Synth             ? static_cast<u8>(TSynth::DX7) :
 				    m_pCurrentSynth == m_pMiniSynth && m_pMiniSynth           ? static_cast<u8>(TSynth::MiniSynth) :
 				    m_pCurrentSynth == m_pOPL3Synth && m_pOPL3Synth           ? static_cast<u8>(TSynth::OPL3) :
 				    m_pCurrentSynth == m_pSoundFontSynth && m_pSoundFontSynth ? static_cast<u8>(TSynth::SoundFont) :
@@ -201,7 +202,7 @@ u8 CMT32Pi::ReadSetting(u32 nSection, u32 p, u8& v)
 
 			case GeneralEngines:
 				v = (m_pMT32Synth ? 1 : 0) | (m_pSoundFontSynth ? 2 : 0) | (m_pOPL3Synth ? 4 : 0) | (m_pMiniSynth ? 8 : 0) |
-				    (m_pDX7Synth ? 16 : 0);
+				    (m_pDX7Synth ? 16 : 0) | (m_pDrumSynth ? 32 : 0);
 				return golem::param::OK;
 
 			default:
