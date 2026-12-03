@@ -26,12 +26,12 @@ namespace golem
 
 // The engine numbers of SET_SYNTH (TSynth), and Default
 constexpr uint8_t ChannelDefault = 0x0F;
-constexpr unsigned ChannelEngines = 5;	// MT-32, SoundFont, OPL3, MiniSynth, DX7
+constexpr unsigned ChannelEngines = 6;	// MT-32, SoundFont, OPL3, MiniSynth, DX7, drums
 
 // The names of default_synth
 inline const char* ChannelEngineName(uint8_t nEngine)
 {
-	static const char* const Names[ChannelEngines] = {"mt32", "soundfont", "opl3", "minisynth", "dx7"};
+	static const char* const Names[ChannelEngines] = {"mt32", "soundfont", "opl3", "minisynth", "dx7", "drums"};
 	return nEngine < ChannelEngines ? Names[nEngine] : "default";
 }
 

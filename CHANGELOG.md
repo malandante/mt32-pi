@@ -15,6 +15,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   engine. The engines playing are rendered and summed, clipped at full scale;
   system messages and SysEx reach them all. Host test of the channel map
   (`tests/test_channelmap.cpp`).
+- A sixth engine: a drum machine (`include/drums/engine.h`). One-shot
+  sounds by MIDI note on General MIDI's drum map, on every channel it gets
+  (through the mixer, usually `channel_engines = 10:drums`). Kit 0 is the
+  Golem's own, made by synthesis at start-up in the manner of the analogue
+  drum machines: 40 sounds, notes 35-81 (`include/drums/analogue.h`). Kits 1
+  onwards are the folders of `SD:drums`, in name order, a WAV file per note
+  named after it (`36_kick.wav`): PCM 8-32 bits or float, mono or stereo,
+  any rate (resampled on loading); a note a kit lacks plays kit 0's. Program
+  Change picks the channel's kit; velocity, volume, expression and pan;
+  repeated notes and the closed hi-hat cut the earlier sound with a 5 ms
+  fade. `[drums] kit`, `voices` (32), `gain` (0.6) and `memory` (64 MB);
+  `default_synth = drums`. Golem `SET_SYNTH 5`, availability bit 5,
+  `SET_PARAMETER 7` is the kit with the drums active, saved by `SAVE`;
+  button 2 in drums mode picks the next kit. Host test: WAV formats, the kit,
+  velocity, cuts, voices, pan, kits (`tests/test_drums.cpp`).
 - A fifth engine: DX7, Synth_Dexed (the engine of Dexed and MiniDexed;
   GPL-3.0) as a submodule in `external/synth_dexed`, with a stand-in for the
   few CMSIS functions it uses (`include/dx7/arm_math.h`). Every MIDI channel

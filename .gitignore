@@ -6,6 +6,7 @@ sdcard/*
 !sdcard/*.txt
 !sdcard/minisynth/
 !sdcard/dx7/
+!sdcard/drums/
 
 # Kernel files
 *.elf
