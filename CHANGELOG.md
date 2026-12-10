@@ -27,7 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   quiet tone 8.5 dB below the plain conversion, without its distortion.
   On a Pi 4's jack, by ear: the plain conversion crackles and sounds
   metallic; dither without oversampling still crackles with music; only
-  oversampling with shaping is clean.
+  oversampling with shaping is clean. With it, `[golem] loudness = auto`
+  (the new default) turns the loudness on: the hiss is lower next to
+  louder music. `auto` is off with `i2s` and `hdmi`, as before.
 
 ### Fixed
 
