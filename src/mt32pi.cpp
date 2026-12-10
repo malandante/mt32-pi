@@ -598,12 +598,18 @@ void CMT32Pi::MainTask()
 			m_bLEDOn = false;
 		}
 
-		// Check for active sensing timeout
+		// Active Sensing timeout: the sender has gone (the Next reset with F4
+		// mid-song). Silence only if keys are still down: a song that ended
+		// normally keeps its last notes' and reverb's natural fade.
 		if (m_bActiveSenseFlag && (nTicks > m_nActiveSenseTime) && (nTicks - m_nActiveSenseTime) >= MSEC2HZ(ActiveSenseTimeoutMillis))
 		{
-			m_pCurrentSynth->AllSoundOff();
 			m_bActiveSenseFlag = false;
-			LOGNOTE("Active sense timeout - turning notes off");
+			if (m_HeldKeys.Any())
+			{
+				m_pCurrentSynth->AllSoundOff();
+				m_HeldKeys.Clear();
+				LOGNOTE("Active sense timeout with keys down - turning notes off");
+			}
 		}
 
 		// Update power management
@@ -984,6 +990,7 @@ void CMT32Pi::HandleShortMessage(u32 nMessage)
 	if ((nMessage & 0xFF) < 0xF0)
 		LEDOn();
 
+	m_HeldKeys.Update(nMessage);
 	m_pCurrentSynth->HandleMIDIShortMessage(nMessage);
 
 	// Wake from power saving mode if necessary
