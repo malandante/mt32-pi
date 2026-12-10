@@ -33,6 +33,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Active Sensing: when the sender stops sending (the Next reset with F4 in
+  the middle of a song) the sound is cut 330 ms later only if keys or a
+  sustain pedal are still down. Before, it was cut always, so a song that ended normally lost the
+  fade of its last notes and reverb 330 ms after its last byte; now that
+  the Next sends Active Sensing while music plays, that mattered. Host
+  test: `tests/test_heldkeys.cpp`.
 - `next_input`: a whine and crackle over the Next's sound at 48 kHz. The
   Next's I2S data came back too late for the Pi to read it reliably (worse
   with the Golem Link's resistors and cable). The link now runs at its own
