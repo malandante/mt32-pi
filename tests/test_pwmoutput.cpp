@@ -93,6 +93,35 @@ int main()
 		Check(bStill, "silence stays at the idle level, without dither");
 	}
 
+	// Near silence too (a reverb tail under -90 dBFS), after 50 ms; sound
+	// brings the dither back at once
+	{
+		CQuantizer Q;
+		Q.Configure(nRange96, TDither::Shaped, 96000);
+		auto Block = [&](float nLevel) {
+			std::vector<float> In(512);
+			for (size_t i = 0; i < In.size(); ++i)
+				In[i] = nLevel * ((i & 2) ? 1.0f : -1.0f);
+			std::vector<int32_t> Out(512);
+			Q.Process(In.data(), 256, Out.data());
+			bool bStill = true;
+			for (int32_t s : Out)
+				bStill = bStill && CircleLevel(s, nRange96) == nRange96 / 2;
+			return bStill;
+		};
+		Check(Block(1e-6f), "starts still with a tiny signal");
+		Check(!Block(0.1f), "a sound: dithered at once");
+		bool bHeld = true;
+		for (int i = 0; i < 18; ++i)	// 18 x 256 frames = 48 ms
+			bHeld = bHeld && !Block(1e-6f);
+		Check(bHeld, "a tail under -90 dBFS: still dithered for 50 ms");
+		bool bStill = false;
+		for (int i = 0; i < 2; ++i)
+			bStill = Block(1e-6f);
+		Check(bStill, "then still, without the hiss");
+		Check(!Block(1e-3f), "a quiet sound above -90 dBFS: dithered again");
+	}
+
 	// Upsampler: flat where it is heard, the image above it removed
 	{
 		CUpsampler2x U;

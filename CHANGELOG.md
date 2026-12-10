@@ -21,8 +21,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   interpolator) and `pwm_dither` (`off`, `on`, `shaped`*: TPDF dither, and
   with the oversampling third-order noise shaping with zeros at 0 and
   12 kHz). The levels are computed in the firmware and reach Circle's PWM
-  conversion exactly; silence stays still. Host test: 20 Hz-16 kHz error of
-  a quiet tone 8.5 dB below the plain conversion, without its distortion.
+  conversion exactly; silence stays still, also after a reverb tail (50 ms
+  under -90 dBFS: FluidSynth never gets back to zero after the first note,
+  and the dither's hiss stayed on). Host test: 20 Hz-16 kHz error of a
+  quiet tone 8.5 dB below the plain conversion, without its distortion.
+  On a Pi 4's jack, by ear: the plain conversion crackles and sounds
+  metallic; dither without oversampling still crackles with music; only
+  oversampling with shaping is clean.
 
 ### Fixed
 
