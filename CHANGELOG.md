@@ -63,6 +63,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   semitones), All Sound Off, Reset All Controllers and All Notes Off. Host
   test: tuning, notes, sustain, stealing, channels, programs, patch files and
   speed (`tests/test_minisynth.cpp`).
+
+## [golem-1.4.0] - 2026-12-11
+
+Use it with golem-next 1.4.0 on the Next: its GSEQ library and `.golem play`
+now send Active Sensing, so a Next reset with F4 in the middle of a song
+leaves no note hanging (see Fixed). If you keep your old
+`mt32-pi.cfg`, change `loudness = off` to `loudness = auto` in `[golem]`
+(a `golem.cfg` written by `.golem save` keeps its own `loudness` line, and it
+wins). Checked on a ZX Spectrum Next with a Raspberry Pi 4, 10-11 December
+2026.
+
+### Added
+
 - Ready for the Golem out of the box: `output_device = i2s` is now the
   default and the packaged `mt32-pi.cfg` needs no editing (31250 baud and
   `gpio_thru = off` already were).
@@ -75,11 +88,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   interpolator) and `pwm_dither` (`off`, `on`, `shaped`*: TPDF dither, and
   with the oversampling third-order noise shaping with zeros at 0 and
   12 kHz). The levels are computed in the firmware and reach Circle's PWM
-  conversion exactly; silence stays still. Host test: 20 Hz-16 kHz error of
-  a quiet tone 8.5 dB below the plain conversion, without its distortion.
+  conversion exactly; silence stays still, also after a reverb tail (50 ms
+  under -90 dBFS: FluidSynth never gets back to zero after the first note,
+  and the dither's hiss stayed on). Host test: 20 Hz-16 kHz error of a
+  quiet tone 8.5 dB below the plain conversion, without its distortion.
+  On a Pi 4's jack, by ear: the plain conversion crackles and sounds
+  metallic; dither without oversampling still crackles with music; only
+  oversampling with shaping is clean. With it, `[golem] loudness = auto`
+  (the new default) turns the loudness on: the hiss is lower next to
+  louder music. `auto` is off with `i2s` and `hdmi`, as before.
 
 ### Fixed
 
+- Active Sensing: when the sender stops sending (the Next reset with F4 in
+  the middle of a song), 330 ms later the sound is cut only if keys are
+  still down; sustain pedals still down are lifted instead, so what they
+  hold fades. Before, it was cut always, so a song that ended normally lost
+  the fade of its last notes and reverb; now that the Next sends Active
+  Sensing while music plays, that mattered. Many MIDI files end with the
+  pedal down: counting it as a key clipped every later tail (seen in the
+  1.4.0 test session). General MIDI, GS and MT-32 resets clear the state.
+  Host test: `tests/test_heldkeys.cpp`.
 - `next_input`: a whine and crackle over the Next's sound at 48 kHz. The
   Next's I2S data came back too late for the Pi to read it reliably (worse
   with the Golem Link's resistors and cable). The link now runs at its own

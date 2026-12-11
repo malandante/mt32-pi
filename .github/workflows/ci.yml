@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag to create and publish (golem-1.0.0)
+        description: Release tag for a draft release (golem-1.0.0)
         required: true
 
 permissions:
@@ -73,6 +73,11 @@ jobs:
         run: |
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -Iinclude tests/test_pwmoutput.cpp -o test_pwmoutput
           ./test_pwmoutput
+
+      - name: Held keys (Active Sensing)
+        run: |
+          g++ -std=c++14 -Wall -Wextra -Werror -Iinclude tests/test_heldkeys.cpp -o test_heldkeys
+          ./test_heldkeys
 
       - name: Next audio input (I2S from the Next, ring buffer)
         run: |
@@ -383,4 +388,6 @@ jobs:
       if: steps.get_version.outputs.tag != ''
       env:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      run: gh release create "${{ steps.get_version.outputs.tag }}" mt32-pi-*.zip --target "$GITHUB_SHA" --title "Golem firmware ${{ steps.get_version.outputs.tag }}" --notes-file notes.md
+      # A manual run makes a draft: it is published by hand on GitHub, which
+      # creates the tag then; a pushed tag publishes at once
+      run: gh release create "${{ steps.get_version.outputs.tag }}" mt32-pi-*.zip --target "$GITHUB_SHA" --title "Golem firmware ${{ steps.get_version.outputs.tag }}" --notes-file notes.md ${{ inputs.tag != '' && '--draft' || '' }}

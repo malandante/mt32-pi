@@ -53,6 +53,7 @@
 #include "control/control.h"
 #include "control/mister.h"
 #include "event.h"
+#include "golem/heldkeys.h"
 #include "golem/mt32mem.h"
 #include "golem/params.h"
 #include "lcd/ui.h"
@@ -283,6 +284,7 @@ private:
 
 	bool m_bActiveSenseFlag;
 	unsigned m_nActiveSenseTime;
+	golem::CHeldKeys m_HeldKeys;	// for Active Sensing
 
 	volatile bool m_bRunning;
 	volatile bool m_bUITaskDone;
