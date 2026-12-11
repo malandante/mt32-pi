@@ -33,6 +33,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Active Sensing: when the sender stops sending (the Next reset with F4 in
+  the middle of a song), 330 ms later the sound is cut only if keys are
+  still down; sustain pedals still down are lifted instead, so what they
+  hold fades. Before, it was cut always, so a song that ended normally lost
+  the fade of its last notes and reverb; now that the Next sends Active
+  Sensing while music plays, that mattered. Many MIDI files end with the
+  pedal down: counting it as a key clipped every later tail (seen in the
+  1.4.0 test session). General MIDI, GS and MT-32 resets clear the state.
+  Host test: `tests/test_heldkeys.cpp`.
 - `next_input`: a whine and crackle over the Next's sound at 48 kHz. The
   Next's I2S data came back too late for the Pi to read it reliably (worse
   with the Golem Link's resistors and cable). The link now runs at its own
