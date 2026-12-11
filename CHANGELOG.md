@@ -23,6 +23,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   semitones), All Sound Off, Reset All Controllers and All Notes Off. Host
   test: tuning, notes, sustain, stealing, channels, programs, patch files and
   speed (`tests/test_minisynth.cpp`).
+
+## [golem-1.4.0] - 2026-12-11
+
+Use it with golem-next 1.4.0 on the Next: its GSEQ library and `.golem play`
+now send Active Sensing, so a Next reset with F4 in the middle of a song
+leaves no note hanging (see Fixed). If you keep your old
+`mt32-pi.cfg`, change `loudness = off` to `loudness = auto` in `[golem]`
+(a `golem.cfg` written by `.golem save` keeps its own `loudness` line, and it
+wins). Checked on a ZX Spectrum Next with a Raspberry Pi 4, 10-11 December
+2026.
+
+### Added
+
 - Ready for the Golem out of the box: `output_device = i2s` is now the
   default and the packaged `mt32-pi.cfg` needs no editing (31250 baud and
   `gpio_thru = off` already were).
