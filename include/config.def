@@ -59,6 +59,9 @@ CFG(effects,			int,				GolemEffects,				-1						)
 CFG(keys,			bool,				GolemKeysToNext,			false						)
 CFG(loudness,			TLoudness,			GolemLoudness,				TLoudness::Auto					)
 CFG(loudness_gain,		float,				GolemLoudnessGain,			4.0f						)
+// The mixer: MIDI channels played by another engine than the active one,
+// as "1:minisynth, 10:soundfont" (include/golem/channelmap.h)
+CFG(channel_engines,		CString,			GolemChannelEngines,			""						)
 END_SECTION
 
 BEGIN_SECTION(audio)

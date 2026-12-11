@@ -98,6 +98,11 @@ jobs:
             build-adlmidi-host/libADLMIDI.a -o test_opl3midi
           ./test_opl3midi
 
+      - name: Mixer channel map
+        run: |
+          g++ -std=c++14 -Wall -Wextra -Werror -Iinclude tests/test_channelmap.cpp -o test_channelmap
+          ./test_channelmap
+
       - name: MiniSynth engine (tuning, notes, sustain, stealing, patch files)
         run: |
           g++ -std=c++14 -O2 -Wall -Wextra -Werror -Iinclude tests/test_minisynth.cpp src/minisynth/*.cpp -o test_minisynth

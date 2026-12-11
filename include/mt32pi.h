@@ -136,6 +136,13 @@ private:
 
 	// Shared MIDI handling and USB MIDI output
 	void HandleShortMessage(u32 nMessage);
+
+	// The mixer (golem/channelmap.h): the engine of each MIDI channel
+	CSynthBase* EngineSynth(u8 nEngine) const;
+	u8 ActiveEngine() const;
+	size_t SynthsInUse(CSynthBase** pSynths) const;	// the active one first; up to 4
+	void SetChannelEngine(u8 nChannel, u8 nEngine);
+	u8 CheckChannelEngine(u8 nEngine) const;		// 0, or a TGolemError
 	void QueueUSBShortMessage(u32 nMessage);
 	void QueueUSBSysEx(const u8* pData, size_t nSize);
 	void SendToHost(const u8* pData, size_t nSize);
@@ -301,6 +308,7 @@ private:
 	// Synthesizers
 	u8 m_nMasterVolume;
 	CSynthBase* m_pCurrentSynth;
+	u8 m_ChannelEngine[16];
 	CMT32Synth* m_pMT32Synth;
 	CSoundFontSynth* m_pSoundFontSynth;
 	COPL3Synth* m_pOPL3Synth;

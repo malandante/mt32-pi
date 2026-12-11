@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The mixer: several engines at once. Each MIDI channel can play on its own
+  engine (`[golem] channel_engines = 1:minisynth, 10:soundfont`; Golem
+  `SET_PARAMETER 10`-`1F`, saved by `SAVE`); the rest follow the active
+  engine. The engines playing are rendered and summed, clipped at full scale;
+  system messages and SysEx reach them all. Host test of the channel map
+  (`tests/test_channelmap.cpp`).
 - A fourth engine: MiniSynth, the virtual analogue synthesizer of MiniSynth Pi
   by R. Stange (GPL-3.0-or-later), its sound code in `src/minisynth`. Two
   oscillators, resonant low-pass filter, two envelopes, three LFOs and reverb;
