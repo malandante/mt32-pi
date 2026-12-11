@@ -4,9 +4,11 @@
 // Which keys are down on each MIDI channel, from the messages the synth gets.
 // For Active Sensing: when the sender goes quiet (the Next reset with F4 in
 // the middle of a song), the Golem cuts the sound only if keys are still
-// down, or a sustain pedal (which would hold an organ for ever). A song that
-// ended normally has let go of every key and pedal, and its last
-// notes and reverb fade out as they should. No operating system needed, so
+// down. Sustain pedals still down are lifted instead, so what they hold
+// fades out as it should: many MIDI files end without lifting the pedal, and
+// cutting for it clipped every later tail (1.4.0 test session). A song that
+// ended normally has let go of every key, and its last notes and reverb fade
+// out. General MIDI, GS and MT-32 resets clear everything. No operating system needed, so
 // the host tests share it.
 //
 // This file is part of mt32-pi (GPL-3.0-or-later).
@@ -15,6 +17,7 @@
 #ifndef _golem_heldkeys_h
 #define _golem_heldkeys_h
 
+#include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -78,15 +81,32 @@ public:
 		}
 	}
 
-	bool Any() const
+	// Keys down on any channel
+	bool AnyKeys() const
 	{
-		if (m_nPedals)
-			return true;
 		for (unsigned c = 0; c < 16; ++c)
 			for (unsigned i = 0; i < 16; ++i)
 				if (m_Keys[c][i])
 					return true;
 		return false;
+	}
+
+	// Bit n: the sustain pedal of channel n + 1 is down
+	uint16_t GetPedals() const { return m_nPedals; }
+
+	// A SysEx that resets the synth: General MIDI 1 and 2 System On, GS reset,
+	// MT-32 reset all
+	static bool IsReset(const uint8_t* pData, size_t nSize)
+	{
+		static const uint8_t GS[] = {0xF0, 0x41, 0x10, 0x42, 0x12, 0x40, 0x00, 0x7F, 0x00, 0x41, 0xF7};
+		static const uint8_t MT32[] = {0xF0, 0x41, 0x10, 0x16, 0x12, 0x7F, 0x00, 0x00};
+		// Any device number
+		if (nSize == 6 && pData[0] == 0xF0 && pData[1] == 0x7E && pData[3] == 0x09
+		    && (pData[4] == 0x01 || pData[4] == 0x03) && pData[5] == 0xF7)
+			return true;
+		if (nSize == sizeof(GS) && memcmp(pData + 3, GS + 3, sizeof(GS) - 3) == 0 && pData[0] == 0xF0 && pData[1] == 0x41)
+			return true;
+		return nSize >= sizeof(MT32) && pData[0] == 0xF0 && pData[1] == 0x41 && memcmp(pData + 3, MT32 + 3, 5) == 0;
 	}
 
 private:

@@ -599,16 +599,28 @@ void CMT32Pi::MainTask()
 		}
 
 		// Active Sensing timeout: the sender has gone (the Next reset with F4
-		// mid-song). Silence only if keys are still down: a song that ended
-		// normally keeps its last notes' and reverb's natural fade.
+		// mid-song). Keys still down: silence. Only pedals: lift them, so
+		// what they hold fades (MIDI files often end with the pedal down). A
+		// song that ended normally keeps its last notes' and reverb's fade.
 		if (m_bActiveSenseFlag && (nTicks > m_nActiveSenseTime) && (nTicks - m_nActiveSenseTime) >= MSEC2HZ(ActiveSenseTimeoutMillis))
 		{
 			m_bActiveSenseFlag = false;
-			if (m_HeldKeys.Any())
+			if (m_HeldKeys.AnyKeys())
 			{
 				m_pCurrentSynth->AllSoundOff();
 				m_HeldKeys.Clear();
 				LOGNOTE("Active sense timeout with keys down - turning notes off");
+			}
+			else if (const u16 nPedals = m_HeldKeys.GetPedals())
+			{
+				for (u8 nChannel = 0; nChannel < 16; ++nChannel)
+					if (nPedals & (1 << nChannel))
+					{
+						const u32 nPedalUp = 0xB0 | nChannel | (64 << 8);
+						m_HeldKeys.Update(nPedalUp);
+						m_pCurrentSynth->HandleMIDIShortMessage(nPedalUp);
+					}
+				LOGNOTE("Active sense timeout - lifting sustain pedals");
 			}
 		}
 
@@ -910,6 +922,9 @@ void CMT32Pi::OnSysExMessage(const u8* pData, size_t nSize)
 {
 	// Flash LED
 	LEDOn();
+
+	if (golem::CHeldKeys::IsReset(pData, nSize))
+		m_HeldKeys.Clear();
 
 	// mt32-pi and Golem control messages are consumed here and never forwarded
 	if (!ParseCustomSysEx(pData, nSize))
