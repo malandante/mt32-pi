@@ -74,6 +74,11 @@ jobs:
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -Iinclude tests/test_pwmoutput.cpp -o test_pwmoutput
           ./test_pwmoutput
 
+      - name: Held keys (Active Sensing)
+        run: |
+          g++ -std=c++14 -Wall -Wextra -Werror -Iinclude tests/test_heldkeys.cpp -o test_heldkeys
+          ./test_heldkeys
+
       - name: Next audio input (I2S from the Next, ring buffer)
         run: |
           g++ -std=c++17 -Wall -Wextra -Werror -Iinclude tests/test_nextaudiomix.cpp -o test_nextaudiomix

@@ -427,7 +427,11 @@ bool CMT32Pi::Initialize(bool bSerialMIDIAvailable)
 		SetMasterVolume(m_pConfig->GolemVolume);
 	if (m_pConfig->GolemEffects >= 0 && m_pSoundFontSynth)
 		m_pSoundFontSynth->SetEffects(m_pConfig->GolemEffects != 0);
-	m_bLoudness = m_pConfig->GolemLoudness;
+	// auto: on with the headphone jack, whose hiss is then lower next to the
+	// music (found by ear, 1.4.0 test session); off otherwise
+	m_bLoudness = m_pConfig->GolemLoudness == CConfig::TLoudness::On ||
+	              (m_pConfig->GolemLoudness == CConfig::TLoudness::Auto &&
+	               m_pConfig->AudioOutputDevice == CConfig::TAudioOutputDevice::PWM);
 
 	if (m_pPisound)
 		LOGNOTE("Using Pisound MIDI interface");
@@ -626,12 +630,30 @@ void CMT32Pi::MainTask()
 			m_bLEDOn = false;
 		}
 
-		// Check for active sensing timeout
+		// Active Sensing timeout: the sender has gone (the Next reset with F4
+		// mid-song). Keys still down: silence. Only pedals: lift them, so
+		// what they hold fades (MIDI files often end with the pedal down). A
+		// song that ended normally keeps its last notes' and reverb's fade.
 		if (m_bActiveSenseFlag && (nTicks > m_nActiveSenseTime) && (nTicks - m_nActiveSenseTime) >= MSEC2HZ(ActiveSenseTimeoutMillis))
 		{
-			m_pCurrentSynth->AllSoundOff();
 			m_bActiveSenseFlag = false;
-			LOGNOTE("Active sense timeout - turning notes off");
+			if (m_HeldKeys.AnyKeys())
+			{
+				m_pCurrentSynth->AllSoundOff();
+				m_HeldKeys.Clear();
+				LOGNOTE("Active sense timeout with keys down - turning notes off");
+			}
+			else if (const u16 nPedals = m_HeldKeys.GetPedals())
+			{
+				for (u8 nChannel = 0; nChannel < 16; ++nChannel)
+					if (nPedals & (1 << nChannel))
+					{
+						const u32 nPedalUp = 0xB0 | nChannel | (64 << 8);
+						m_HeldKeys.Update(nPedalUp);
+						m_pCurrentSynth->HandleMIDIShortMessage(nPedalUp);
+					}
+				LOGNOTE("Active sense timeout - lifting sustain pedals");
+			}
 		}
 
 		// Update power management
@@ -933,6 +955,9 @@ void CMT32Pi::OnSysExMessage(const u8* pData, size_t nSize)
 	// Flash LED
 	LEDOn();
 
+	if (golem::CHeldKeys::IsReset(pData, nSize))
+		m_HeldKeys.Clear();
+
 	// mt32-pi and Golem control messages are consumed here and never forwarded
 	if (!ParseCustomSysEx(pData, nSize))
 	{
@@ -1012,6 +1037,7 @@ void CMT32Pi::HandleShortMessage(u32 nMessage)
 	if ((nMessage & 0xFF) < 0xF0)
 		LEDOn();
 
+	m_HeldKeys.Update(nMessage);
 	m_pCurrentSynth->HandleMIDIShortMessage(nMessage);
 
 	// Wake from power saving mode if necessary
