@@ -33,6 +33,7 @@
 #include "lcd/drivers/ssd1306.h"
 #include "lcd/ui.h"
 #include "mt32pi.h"
+#include "pwmoutput.h"
 
 #define MT32_PI_NAME "mt32-pi"
 LOGMODULE(MT32_PI_NAME);
@@ -305,9 +306,18 @@ bool CMT32Pi::Initialize(bool bSerialMIDIAvailable)
 	switch (m_pConfig->AudioOutputDevice)
 	{
 		case CConfig::TAudioOutputDevice::PWM:
+		{
+			// Oversampling: the PWM runs at twice the rate (see pwmoutput.h)
+			const unsigned nOversample = m_pConfig->AudioPWMOversampling ? 2 : 1;
 			LCDLog(TLCDLogType::Startup, "Init audio (PWM)");
-			m_pSound = new CPWMSoundBaseDevice(m_pInterrupt, m_pConfig->AudioSampleRate, m_pConfig->AudioChunkSize);
+			m_pSound = new CPWMSoundBaseDevice(m_pInterrupt, m_pConfig->AudioSampleRate * nOversample, m_pConfig->AudioChunkSize * nOversample);
+			nQueueSize = m_pConfig->AudioChunkSize * nOversample;
+			LOGNOTE("PWM: %u Hz, %d levels, dither %s", m_pConfig->AudioSampleRate * nOversample,
+			        static_cast<CPWMSoundBaseDevice*>(m_pSound)->GetRangeMax(),
+			        m_pConfig->AudioPWMDither == CConfig::TPWMDither::Shaped ? "shaped" :
+			        m_pConfig->AudioPWMDither == CConfig::TPWMDither::On ? "on" : "off");
 			break;
+		}
 
 		case CConfig::TAudioOutputDevice::HDMI:
 		{
@@ -342,8 +352,8 @@ bool CMT32Pi::Initialize(bool bSerialMIDIAvailable)
 	if (!m_pSound->AllocateQueueFrames(nQueueSize))
 		LOGPANIC("Failed to allocate sound queue");
 
-	// Experimental: the Next's own audio over I2S, mixed into a PWM or HDMI
-	// output (with I2S output it would go back into the Next)
+	// All the Next's sound through the Golem: its own audio over I2S, mixed
+	// into a PWM or HDMI output (with I2S output it would go back into the Next)
 	if (m_pConfig->AudioNextInput)
 	{
 		if (m_pConfig->AudioOutputDevice == CConfig::TAudioOutputDevice::I2S || m_pPisound)
@@ -408,7 +418,11 @@ bool CMT32Pi::Initialize(bool bSerialMIDIAvailable)
 		SetMasterVolume(m_pConfig->GolemVolume);
 	if (m_pConfig->GolemEffects >= 0 && m_pSoundFontSynth)
 		m_pSoundFontSynth->SetEffects(m_pConfig->GolemEffects != 0);
-	m_bLoudness = m_pConfig->GolemLoudness;
+	// auto: on with the headphone jack, whose hiss is then lower next to the
+	// music (found by ear, 1.4.0 test session); off otherwise
+	m_bLoudness = m_pConfig->GolemLoudness == CConfig::TLoudness::On ||
+	              (m_pConfig->GolemLoudness == CConfig::TLoudness::Auto &&
+	               m_pConfig->AudioOutputDevice == CConfig::TAudioOutputDevice::PWM);
 
 	if (m_pPisound)
 		LOGNOTE("Using Pisound MIDI interface");
@@ -588,12 +602,30 @@ void CMT32Pi::MainTask()
 			m_bLEDOn = false;
 		}
 
-		// Check for active sensing timeout
+		// Active Sensing timeout: the sender has gone (the Next reset with F4
+		// mid-song). Keys still down: silence. Only pedals: lift them, so
+		// what they hold fades (MIDI files often end with the pedal down). A
+		// song that ended normally keeps its last notes' and reverb's fade.
 		if (m_bActiveSenseFlag && (nTicks > m_nActiveSenseTime) && (nTicks - m_nActiveSenseTime) >= MSEC2HZ(ActiveSenseTimeoutMillis))
 		{
-			m_pCurrentSynth->AllSoundOff();
 			m_bActiveSenseFlag = false;
-			LOGNOTE("Active sense timeout - turning notes off");
+			if (m_HeldKeys.AnyKeys())
+			{
+				m_pCurrentSynth->AllSoundOff();
+				m_HeldKeys.Clear();
+				LOGNOTE("Active sense timeout with keys down - turning notes off");
+			}
+			else if (const u16 nPedals = m_HeldKeys.GetPedals())
+			{
+				for (u8 nChannel = 0; nChannel < 16; ++nChannel)
+					if (nPedals & (1 << nChannel))
+					{
+						const u32 nPedalUp = 0xB0 | nChannel | (64 << 8);
+						m_HeldKeys.Update(nPedalUp);
+						m_pCurrentSynth->HandleMIDIShortMessage(nPedalUp);
+					}
+				LOGNOTE("Active sense timeout - lifting sustain pedals");
+			}
 		}
 
 		// Update power management
@@ -726,6 +758,28 @@ void CMT32Pi::AudioTask()
 	const float nNextInputStep = static_cast<float>(NextInputRate()) / static_cast<float>(m_pConfig->AudioSampleRate);
 	bool bLimiting = false;
 
+	// The PWM output: oversampling, dither and levels computed here (see
+	// pwmoutput.h); with both off, Circle's own conversion as before
+	const bool bPWM = m_pConfig->AudioOutputDevice == CConfig::TAudioOutputDevice::PWM;
+	const unsigned nOversample = bPWM && m_pConfig->AudioPWMOversampling ? 2 : 1;
+	const bool bPWMConditioned = bPWM && (nOversample > 1 || m_pConfig->AudioPWMDither != CConfig::TPWMDither::Off);
+	PWMOutput::CUpsampler2x* const pUpsampler = nOversample > 1 ? new PWMOutput::CUpsampler2x : nullptr;
+	PWMOutput::CQuantizer* const pQuantizer = bPWMConditioned ? new PWMOutput::CQuantizer : nullptr;
+	if (pQuantizer)
+	{
+		const PWMOutput::TDither Dither = m_pConfig->AudioPWMDither == CConfig::TPWMDither::Shaped ? PWMOutput::TDither::Shaped :
+		                                  m_pConfig->AudioPWMDither == CConfig::TPWMDither::On ? PWMOutput::TDither::On :
+		                                                                                         PWMOutput::TDither::Off;
+		pQuantizer->Configure(static_cast<CPWMSoundBaseDevice*>(m_pSound)->GetRangeMax(), Dither, m_pConfig->AudioSampleRate * nOversample);
+	}
+	// With the Next's sound mixed in, the sum can go past full scale: a
+	// limiter at unity gain holds it (it only acts on peaks)
+	if (m_pNextAudio)
+		m_MixLimiter.Configure(m_pConfig->AudioSampleRate, 1.0f);
+
+	float* const pUpBuffer = pUpsampler ? new float[nQueueSizeFrames * nChannels] : nullptr;
+	int32_t* const pLevelBuffer = pQuantizer ? new int32_t[nQueueSizeFrames * nChannels] : nullptr;
+
 	// Extra byte so that we can write to the 24-bit buffer with overlapping 32-bit writes (efficiency)
 	float FloatBuffer[nQueueSizeFrames * nChannels];
 	// (was 'n + bI2S ? 0 : 1', which parses as '(n + bI2S) ? 0 : 1': a zero-length
@@ -734,10 +788,14 @@ void CMT32Pi::AudioTask()
 
 	while (m_bRunning)
 	{
-		const size_t nFrames = nQueueSizeFrames - m_pSound->GetQueueFramesAvail();
-		const size_t nWriteBytes = nFrames * nBytesPerFrame;
+		// Frames the output can take, and the synth's share of them
+		const size_t nOutFrames = (nQueueSizeFrames - m_pSound->GetQueueFramesAvail()) / nOversample * nOversample;
+		const size_t nFrames = nOutFrames / nOversample;
+		const size_t nWriteBytes = nOutFrames * nBytesPerFrame;
 
-		m_pCurrentSynth->Render(FloatBuffer, nFrames);
+		CSynthBase* const pSynth = m_pCurrentSynth;
+		pSynth->Render(FloatBuffer, nFrames);
+		pSynth->m_Declick.Process(FloatBuffer, nFrames);
 
 		// Loudness: a fresh limiter each time it is switched on, so no old
 		// audio is left in its look-ahead
@@ -755,9 +813,27 @@ void CMT32Pi::AudioTask()
 			bLimiting = false;
 
 		if (m_pNextAudio)
+		{
 			m_pNextAudio->MixInto(FloatBuffer, nFrames, nNextInputGain, nNextInputStep);
+			m_MixLimiter.Process(FloatBuffer, nFrames);
+		}
 
-		if (bReversedStereo)
+		if (pQuantizer)
+		{
+			const float* pIn = FloatBuffer;
+			if (pUpsampler)
+			{
+				pUpsampler->Process(FloatBuffer, nFrames, pUpBuffer);
+				pIn = pUpBuffer;
+			}
+			pQuantizer->Process(pIn, nOutFrames, pLevelBuffer);
+			for (size_t i = 0; i < nOutFrames * nChannels; ++i)
+			{
+				s32* const pSample = reinterpret_cast<s32*>(IntBuffer + i * nBytesPerSample);
+				*pSample = pLevelBuffer[bReversedStereo ? i ^ 1 : i];
+			}
+		}
+		else if (bReversedStereo)
 		{
 			// Convert to signed 24-bit integers with channel swap
 			for (size_t i = 0; i < nFrames * nChannels; i += nChannels)
@@ -851,6 +927,9 @@ void CMT32Pi::OnSysExMessage(const u8* pData, size_t nSize)
 	// Flash LED
 	LEDOn();
 
+	if (golem::CHeldKeys::IsReset(pData, nSize))
+		m_HeldKeys.Clear();
+
 	// mt32-pi and Golem control messages are consumed here and never forwarded
 	if (!ParseCustomSysEx(pData, nSize))
 	{
@@ -930,6 +1009,7 @@ void CMT32Pi::HandleShortMessage(u32 nMessage)
 	if ((nMessage & 0xFF) < 0xF0)
 		LEDOn();
 
+	m_HeldKeys.Update(nMessage);
 	m_pCurrentSynth->HandleMIDIShortMessage(nMessage);
 
 	// Wake from power saving mode if necessary
