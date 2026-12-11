@@ -126,6 +126,16 @@ CFG(gain,			float,				MiniSynthGain,				0.8f						)
 CFG(patch,			int,				MiniSynthPatch,				0						)
 END_SECTION
 
+// DX7 (Synth_Dexed): voices per MIDI channel (1-32), output gain, and the
+// cartridge (0-127; SD:dx7/*.syx in name order) and program (0-127: voice
+// 0-31 of the cartridge and the three after it) of every channel at start-up
+BEGIN_SECTION(dx7)
+CFG(voices,			int,				DX7Voices,				16						)
+CFG(gain,			float,				DX7Gain,				1.0f						)
+CFG(cartridge,			int,				DX7Cartridge,				0						)
+CFG(patch,			int,				DX7Patch,				0						)
+END_SECTION
+
 BEGIN_SECTION(lcd)
 CFG(type,			TLCDType,			LCDType,				TLCDType::None					)
 CFG(width,			int,				LCDWidth,				20						)

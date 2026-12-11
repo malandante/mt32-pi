@@ -15,6 +15,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   engine. The engines playing are rendered and summed, clipped at full scale;
   system messages and SysEx reach them all. Host test of the channel map
   (`tests/test_channelmap.cpp`).
+- A fifth engine: DX7, Synth_Dexed (the engine of Dexed and MiniDexed;
+  GPL-3.0) as a submodule in `external/synth_dexed`, with a stand-in for the
+  few CMSIS functions it uses (`include/dx7/arm_math.h`). Every MIDI channel
+  is a DX7 of its own (`include/dx7/engine.h`): its voice, volume,
+  expression, pan, sustain and sostenuto, pitch bend (RPN 0 for the range,
+  two semitones by default), modulation wheel, breath, foot and channel
+  pressure. Voices come from DX7 cartridges, the 32-voice `.syx` files of
+  `SD:dx7` in name order (none are packaged; without them, INIT VOICE).
+  Program Change 0-127 reaches voice 0-31 of the channel's cartridge and the
+  three after it; Bank Select picks the cartridge; DX7 SysEx (a voice, a
+  cartridge, a voice parameter) changes the channel in its device number.
+  Voice data is clamped to the DX7's ranges first. `[dx7] cartridge`,
+  `patch`, `voices` (16 per channel) and `gain`; `default_synth = dx7`;
+  `channel_engines = 2:dx7`. Golem `SET_SYNTH 4`, availability bit 4,
+  `SET_PARAMETER 8` (cartridge) and `7` (the patch of the active engine,
+  DX7 or MiniSynth), saved by `SAVE`; button 2 in DX7 mode picks the next
+  program. Host test: tuning, bend, volume and pan, sustain, cartridges,
+  Bank Select, SysEx, unpacking against Synth_Dexed's own and render lengths
+  (`tests/test_dx7.cpp`).
 - A fourth engine: MiniSynth, the virtual analogue synthesizer of MiniSynth Pi
   by R. Stange (GPL-3.0-or-later), its sound code in `src/minisynth`. Two
   oscillators, resonant low-pass filter, two envelopes, three LFOs and reverb;
