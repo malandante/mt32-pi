@@ -50,6 +50,11 @@ public:
 		ENUM(On, on)            \
 		ENUM(Shaped, shaped)
 
+	#define ENUM_LOUDNESS(ENUM) \
+		ENUM(Off, off)          \
+		ENUM(On, on)            \
+		ENUM(Auto, auto)
+
 	#define ENUM_AUDIOOUTPUTDEVICE(ENUM) \
 		ENUM(PWM, pwm)                   \
 		ENUM(HDMI, hdmi)                 \
@@ -94,6 +99,7 @@ public:
 	CONFIG_ENUM(TMIDIUSBOut, ENUM_MIDIUSBOUT);
 	CONFIG_ENUM(TOPL3Emulator, ENUM_OPL3EMULATOR);
 	CONFIG_ENUM(TPWMDither, ENUM_PWMDITHER);
+	CONFIG_ENUM(TLoudness, ENUM_LOUDNESS);
 
 	CConfig();
 	bool Initialize(const char* pPath);
@@ -124,6 +130,7 @@ public:
 	static bool ParseOption(const char* pString, TMIDIUSBOut* pOut);
 	static bool ParseOption(const char* pString, TOPL3Emulator* pOut);
 	static bool ParseOption(const char* pString, TPWMDither* pOut);
+	static bool ParseOption(const char* pString, TLoudness* pOut);
 
 private:
 	static int INIHandler(void* pUser, const char* pSection, const char* pName, const char* pValue);
