@@ -40,7 +40,8 @@ public:
 		ENUM(SoundFont, soundfont)        \
 		ENUM(OPL3, opl3)                  \
 		ENUM(MiniSynth, minisynth)        \
-		ENUM(DX7, dx7)
+		ENUM(DX7, dx7)                    \
+		ENUM(Drums, drums)
 
 	#define ENUM_OPL3EMULATOR(ENUM) \
 		ENUM(Nuked, nuked)          \

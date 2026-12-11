@@ -44,6 +44,7 @@ OBJS		:=	src/config.o \
 			src/minisynth/patch.o \
 			src/minisynth/reverbmodule.o \
 			src/minisynth/voice.o \
+			src/synth/drumsynth.o \
 			src/synth/dx7synth.o \
 			src/synth/minisynthsynth.o \
 			src/synth/mt32synth.o \

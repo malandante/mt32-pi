@@ -136,6 +136,16 @@ CFG(cartridge,			int,				DX7Cartridge,				0						)
 CFG(patch,			int,				DX7Patch,				0						)
 END_SECTION
 
+// Drum machine: voices (1-64), output gain, the kit of every channel at
+// start-up (0 Golem's own; SD:drums folders 1 onwards) and the most memory
+// the kits' samples may take, in MB
+BEGIN_SECTION(drums)
+CFG(voices,			int,				DrumsVoices,				32						)
+CFG(gain,			float,				DrumsGain,				0.6f						)
+CFG(kit,			int,				DrumsKit,				0						)
+CFG(memory,			int,				DrumsMemory,				64						)
+END_SECTION
+
 BEGIN_SECTION(lcd)
 CFG(type,			TLCDType,			LCDType,				TLCDType::None					)
 CFG(width,			int,				LCDWidth,				20						)
