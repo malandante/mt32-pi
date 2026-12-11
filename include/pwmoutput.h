@@ -18,8 +18,11 @@
 //   band (third-order error feedback, zeros at 0 and 12 kHz): about 10 dB
 //   less, A-weighted, than plain dither at 48 kHz. At 48 kHz there is no
 //   room for it, and "shaped" is plain dither.
-// - Silence stays silence: a block that is all zero keeps the output still
-//   at mid level, without dither, so pauses are quiet.
+// - Silence stays silence: after 50 ms below -90 dBFS (a 16-bit step; far
+//   under one PWM level) the output stays still at mid level, without
+//   dither, so pauses are quiet. Not only exact zero: FluidSynth's reverb
+//   never gets back to it after the first note, and the dither's hiss would
+//   then stay on for good. It comes back with the first louder sample.
 //
 // The levels are computed here and handed to Circle as 24-bit samples that
 // its conversion maps exactly to them. Kept free of Circle so the host tests
@@ -153,15 +156,22 @@ namespace PWMOutput
 			m_Dither = Dither == TDither::Shaped && nSampleRate < 88200 ? TDither::On : Dither;
 			// Noise transfer (1 - z^-1)(1 - c z^-1 + z^-2), zeros at 0 Hz and 12 kHz
 			m_nC = 2.0f * cosf(2.0f * Pi * 12000.0f / nSampleRate);
+			m_nHoldFrames = nSampleRate / 20;	// 50 ms
+			m_nQuietFrames = m_nHoldFrames;		// still from the start
 		}
 
 		void Process(const float* pIn, size_t nFrames, int32_t* pOut)
 		{
-			// Silence stays still: no dither, no leftover shaping error
-			bool bSilent = true;
-			for (size_t i = 0; i < nFrames * 2 && bSilent; ++i)
-				bSilent = pIn[i] == 0.0f;
-			if (bSilent)
+			// Silence stays still: no dither, no leftover shaping error. Quiet
+			// for the hold time first, so soft passages do not switch it.
+			bool bQuiet = true;
+			for (size_t i = 0; i < nFrames * 2 && bQuiet; ++i)
+				bQuiet = pIn[i] < QuietLevel && pIn[i] > -QuietLevel;
+			if (!bQuiet)
+				m_nQuietFrames = 0;
+			else if (m_nQuietFrames < m_nHoldFrames)
+				m_nQuietFrames += nFrames;
+			if (bQuiet && m_nQuietFrames >= m_nHoldFrames)
 			{
 				const int32_t nMid = SampleForLevel(m_nRangeMax / 2, m_nRangeMax);
 				for (size_t i = 0; i < nFrames * 2; ++i)
@@ -206,6 +216,9 @@ namespace PWMOutput
 			}
 		}
 
+		// Below this the output counts as silence (-90 dBFS)
+		static constexpr float QuietLevel = 1.0f / 32768.0f;
+
 	private:
 		// 0..1, xorshift: cheap and enough for dither
 		float Random()
@@ -220,6 +233,8 @@ namespace PWMOutput
 		TDither m_Dither = TDither::Off;
 		float m_nC = 0.0f;
 		float m_E1[2] = {}, m_E2[2] = {}, m_E3[2] = {};
+		unsigned m_nHoldFrames = 2400;
+		unsigned m_nQuietFrames = 2400;
 		uint32_t m_nSeed = 0x12345678;
 	};
 }

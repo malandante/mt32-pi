@@ -418,7 +418,11 @@ bool CMT32Pi::Initialize(bool bSerialMIDIAvailable)
 		SetMasterVolume(m_pConfig->GolemVolume);
 	if (m_pConfig->GolemEffects >= 0 && m_pSoundFontSynth)
 		m_pSoundFontSynth->SetEffects(m_pConfig->GolemEffects != 0);
-	m_bLoudness = m_pConfig->GolemLoudness;
+	// auto: on with the headphone jack, whose hiss is then lower next to the
+	// music (found by ear, 1.4.0 test session); off otherwise
+	m_bLoudness = m_pConfig->GolemLoudness == CConfig::TLoudness::On ||
+	              (m_pConfig->GolemLoudness == CConfig::TLoudness::Auto &&
+	               m_pConfig->AudioOutputDevice == CConfig::TAudioOutputDevice::PWM);
 
 	if (m_pPisound)
 		LOGNOTE("Using Pisound MIDI interface");
