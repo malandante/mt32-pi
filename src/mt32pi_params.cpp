@@ -46,7 +46,7 @@ namespace
 constexpr u32 Section(u32 nAddress) { return nAddress >> 14; }
 
 // Area 10 parameters (sound-params.md 8.1, 8.3)
-constexpr u32 SetParameterLast = 0x06; // SET_PARAMETER 00-06: volume ... loudness
+constexpr u32 SetParameterLast = 0x07; // SET_PARAMETER 00-07: volume ... MiniSynth patch
 constexpr u32 GeneralSynth = 0x20, GeneralROM = 0x21, GeneralSFLow = 0x22, GeneralSFHigh = 0x23,
               GeneralUSBOut = 0x24, GeneralUSBCount = 0x25, GeneralEngines = 0x26;
 constexpr u32 OPL3Emulator = 0x00, OPL3Chips = 0x01, OPL3GainLow = 0x03, OPL3GainHigh = 0x04;
@@ -105,7 +105,7 @@ golem::ParamInfo CMT32Pi::Info()
 		Info.Version[2] = static_cast<u8>(c & 0x7F);
 	}
 
-	Info.Engines   = (m_pMT32Synth ? 1 : 0) | (m_pSoundFontSynth ? 2 : 0) | (m_pOPL3Synth ? 4 : 0);
+	Info.Engines   = (m_pMT32Synth ? 1 : 0) | (m_pSoundFontSynth ? 2 : 0) | (m_pOPL3Synth ? 4 : 0) | (m_pMiniSynth ? 8 : 0);
 	Info.Functions = golem::param::FnAreas;
 	if (m_pMT32Synth)
 		Info.Functions |= golem::param::FnMT32RQ1 | golem::param::FnROMTimbres;
@@ -166,7 +166,8 @@ u8 CMT32Pi::ReadSetting(u32 nSection, u32 p, u8& v)
 		switch (p)
 		{
 			case GeneralSynth:
-				v = m_pCurrentSynth == m_pOPL3Synth && m_pOPL3Synth           ? static_cast<u8>(TSynth::OPL3) :
+				v = m_pCurrentSynth == m_pMiniSynth && m_pMiniSynth           ? static_cast<u8>(TSynth::MiniSynth) :
+				    m_pCurrentSynth == m_pOPL3Synth && m_pOPL3Synth           ? static_cast<u8>(TSynth::OPL3) :
 				    m_pCurrentSynth == m_pSoundFontSynth && m_pSoundFontSynth ? static_cast<u8>(TSynth::SoundFont) :
 				    m_pCurrentSynth == m_pMT32Synth && m_pMT32Synth           ? static_cast<u8>(TSynth::MT32) :
 				                                                                0x7F;
@@ -196,7 +197,7 @@ u8 CMT32Pi::ReadSetting(u32 nSection, u32 p, u8& v)
 			}
 
 			case GeneralEngines:
-				v = (m_pMT32Synth ? 1 : 0) | (m_pSoundFontSynth ? 2 : 0) | (m_pOPL3Synth ? 4 : 0);
+				v = (m_pMT32Synth ? 1 : 0) | (m_pSoundFontSynth ? 2 : 0) | (m_pOPL3Synth ? 4 : 0) | (m_pMiniSynth ? 8 : 0);
 				return golem::param::OK;
 
 			default:

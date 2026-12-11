@@ -50,7 +50,7 @@ value completes successfully.
 | Value | Command | Payload |
 | --- | --- | --- |
 | `00` | `GET_STATUS` | none |
-| `01` | `SET_SYNTH` | `00` MT-32/Munt, `01` SoundFont/FluidSynth, `02` OPL3/libADLMIDI |
+| `01` | `SET_SYNTH` | `00` MT-32/Munt, `01` SoundFont/FluidSynth, `02` OPL3/libADLMIDI, `03` MiniSynth |
 | `02` | `SET_ROM_SET` | `00` MT-32 old, `01` MT-32 new, `02` CM-32L |
 | `03` | `SET_SOUNDFONT` | 14-bit index as `low7 high7`; currently 0–511 |
 | `04` | `SET_USB_OUT` | `00` off, `01` on, `02` bridge, `7F` report only |
@@ -160,7 +160,8 @@ Capabilities form a 14-bit bitmap:
 | 7 | Sound-parameter protocol (`GET_INFO`, commands `07` onwards) |
 
 Availability bit 0 means MT-32/Munt is available; bit 1 means
-SoundFont/FluidSynth is available; bit 2 means OPL3/libADLMIDI is available. Synth and ROM use the values listed above.
+SoundFont/FluidSynth is available; bit 2 means OPL3/libADLMIDI is available;
+bit 3 means MiniSynth (virtual analogue) is available. Synth and ROM use the values listed above.
 The SoundFont index is a 14-bit `low7 high7` value. Unavailable or unknown state
 is represented by `7F` for synth/ROM and `7F 7F` for SoundFont.
 
@@ -194,7 +195,7 @@ and they have their own replies (`44 INFO`, `45 DATA`) and error codes
 - area `02`: the OPL3 bank directory and header;
 - area `04`: the MT-32's ROM timbres, read-only: timbre *n* (0-191, A1-B64
   then the rhythm timbres) at *n* x `02 00`, 256 bytes each;
-- area `10`: settings, section `00` (the `SET_PARAMETER` values at `00`-`06`,
+- area `10`: settings, section `00` (the `SET_PARAMETER` values at `00`-`07`,
   read-only state at `20`-`26`), section `01` (MT-32 gain and reverb gain
   x100, resampler quality 0-4, reversed stereo, reverb 0 as the music says /
   1 forced off / 2 forced on), section `02` (FluidSynth: reverb on/off, room

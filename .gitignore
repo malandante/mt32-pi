@@ -4,6 +4,7 @@ __pycache__/
 sdcard/*
 !sdcard/*.cfg
 !sdcard/*.txt
+!sdcard/minisynth/
 
 # Kernel files
 *.elf

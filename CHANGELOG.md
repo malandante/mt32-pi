@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A fourth engine: MiniSynth, the virtual analogue synthesizer of MiniSynth Pi
+  by R. Stange (GPL-3.0-or-later), its sound code in `src/minisynth`. Two
+  oscillators, resonant low-pass filter, two envelopes, three LFOs and reverb;
+  patches are MiniSynth Pi's own files, `SD:minisynth/patch0.txt` to
+  `patch47.txt` (six examples included). `[minisynth] patch`, `voices` (16)
+  and `gain`; `default_synth = minisynth`. Golem `SET_SYNTH 3`, availability
+  bit 3, `SET_PARAMETER 7` (patch), saved by `SAVE`; button 2 in MiniSynth
+  mode picks the next patch. Changes from MiniSynth Pi: all voices on the
+  audio core; the oscillators keep a fractional phase, so they stay in tune
+  (C8 was about 70 cents sharp); the filter stays below Nyquist at any sample
+  rate; the oldest note gives up its voice; sustain pedal, pitch bend (two
+  semitones), All Sound Off, Reset All Controllers and All Notes Off. Host
+  test: tuning, notes, sustain, stealing, channels, programs, patch files and
+  speed (`tests/test_minisynth.cpp`).
+
 ## [golem-1.4.0] - 2026-12-11
 
 Use it with golem-next 1.4.0 on the Next: its GSEQ library and `.golem play`
