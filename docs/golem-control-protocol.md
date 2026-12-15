@@ -176,6 +176,14 @@ the DX7 cartridge of all 16 channels (`00`-`7F`, the `.syx` files of
 last one. Both report with `7F` and are written by `SAVE` as `[dx7]
 cartridge` and `patch`.
 
+### Audio output: `SET_PARAMETER` `09`
+
+Parameter `09` only reports (any value but `7F` gets "invalid parameter",
+`04`): bits 0-1 are `output_device` (`0` PWM, the Pi's headphone jack; `1`
+the Pi's HDMI; `2` I²S, back to the Next), bit 2 is set when the Next's own
+sound is mixed in (`next_input` on and working). Both come from the
+configuration and need a restart to change; `SAVE` does not write them.
+
 ### The mixer: `SET_PARAMETER` `10`-`1F`
 
 Parameter `10` + *n* is the engine of MIDI channel *n* + 1: a `SET_SYNTH`
@@ -218,7 +226,7 @@ and they have their own replies (`44 INFO`, `45 DATA`) and error codes
 - area `02`: the OPL3 bank directory and header;
 - area `04`: the MT-32's ROM timbres, read-only: timbre *n* (0-191, A1-B64
   then the rhythm timbres) at *n* x `02 00`, 256 bytes each;
-- area `10`: settings, section `00` (the `SET_PARAMETER` values at `00`-`08`
+- area `10`: settings, section `00` (the `SET_PARAMETER` values at `00`-`09`, `09` read-only,
   and `10`-`1F`,
   read-only state at `20`-`26`), section `01` (MT-32 gain and reverb gain
   x100, resampler quality 0-4, reversed stereo, reverb 0 as the music says /

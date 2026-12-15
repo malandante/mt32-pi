@@ -129,6 +129,8 @@ enum class TGolemParameter : u8
 				// (all channels), otherwise
 				// MiniSynth patch 0-47 (SD:minisynth/patchN.txt)
 	DX7Cartridge = 0x08,	// 0-127, DX7 cartridge of all channels (SD:dx7/*.syx)
+	AudioOutput  = 0x09,	// report only: bits 0-1 output_device (0 PWM, 1 HDMI,
+				// 2 I2S), bit 2 the Next's sound mixed in (next_input)
 	ChannelFirst = 0x10,	// 10-1F: engine of MIDI channel 1-16 (SET_SYNTH value), 0F = active
 	ChannelLast  = 0x1F,
 };
@@ -1642,7 +1644,9 @@ bool CMT32Pi::ParseGolemSysEx(const u8* pData, size_t nSize)
 			u8 nMax;
 			bool bAvailable;
 
-			if (!GetGolemParameterLimits(nParameter, nMax, bAvailable) || (!bQuery && nValue > nMax))
+			// AudioOutput only reports: output_device and next_input need a restart
+			if (!GetGolemParameterLimits(nParameter, nMax, bAvailable) || (!bQuery && nValue > nMax) ||
+			    (!bQuery && nParameter == static_cast<u8>(TGolemParameter::AudioOutput)))
 			{
 				SendGolemError(nTransaction, nCommand, static_cast<u8>(TGolemError::InvalidParameter));
 				return true;
@@ -1864,6 +1868,10 @@ bool CMT32Pi::GetGolemParameterLimits(u8 nParameter, u8& nMax, bool& bAvailable)
 			}
 			return true;
 
+		case TGolemParameter::AudioOutput:
+			nMax = 7;
+			return true;
+
 		case TGolemParameter::DX7Cartridge:
 			// Unavailable also with no cartridge to choose
 			nMax = static_cast<u8>(m_pDX7Synth && m_pDX7Synth->GetCartridgeCount() ? m_pDX7Synth->GetCartridgeCount() - 1 : 0);
@@ -1901,6 +1909,8 @@ u8 CMT32Pi::GetGolemParameter(u8 nParameter)
 				return static_cast<u8>(m_pDrumSynth->GetKit());
 			return m_pMiniSynth ? static_cast<u8>(m_pMiniSynth->GetPatch()) : 0;
 		case TGolemParameter::DX7Cartridge: return m_pDX7Synth ? static_cast<u8>(m_pDX7Synth->GetCartridge()) : 0;
+		case TGolemParameter::AudioOutput:
+			return static_cast<u8>(m_pConfig->AudioOutputDevice) | (m_pNextAudio ? 4 : 0);
 		default:
 			if (nParameter >= static_cast<u8>(TGolemParameter::ChannelFirst) &&
 			    nParameter <= static_cast<u8>(TGolemParameter::ChannelLast))
