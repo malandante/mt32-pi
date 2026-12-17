@@ -176,13 +176,33 @@ the DX7 cartridge of all 16 channels (`00`-`7F`, the `.syx` files of
 last one. Both report with `7F` and are written by `SAVE` as `[dx7]
 cartridge` and `patch`.
 
-### Audio output: `SET_PARAMETER` `09`
+### Audio route: `SET_PARAMETER` `09`
 
-Parameter `09` only reports (any value but `7F` gets "invalid parameter",
-`04`): bits 0-1 are `output_device` (`0` PWM, the Pi's headphone jack; `1`
-the Pi's HDMI; `2` I²S, back to the Next), bit 2 is set when the Next's own
-sound is mixed in (`next_input` on and working). Both come from the
-configuration and need a restart to change; `SAVE` does not write them.
+Parameter `09` is where the audio goes: bits 0-1 are `output_device` (`0`
+PWM, the Pi's headphone jack; `1` the Pi's HDMI; `2` I²S, back to the Next),
+bit 2 is set when the Next's own sound is mixed in (`next_input` on and
+working). `7F` reports the route in use.
+
+Writing it changes the route, which only takes effect at start-up: the Pi
+saves it to `golem-audio.cfg` (`[audio] output_device` and `next_input`,
+read after `golem.cfg`), answers `READY` with the new value and, if it differs
+from the route in use, restarts about 250 ms later. The client waits for the
+Pi to come back before sending anything else. Valid values: `00`, `01`, `02`,
+`04` (PWM with the Next's sound) and `05` (HDMI with the Next's sound); `06`
+gets "invalid parameter" (`04`), because the Next's sound cannot come in while
+the audio goes back over I²S. A failed write answers "operation failed"
+(`06`) and keeps the route. `SAVE` does not write the route and
+`SAVE` `clear` does not delete `golem-audio.cfg`; deleting the file on the
+card returns to `mt32-pi.cfg`'s values.
+
+Example: everything (the Golem and the Next) out of the Pi's HDMI, then the
+restart:
+
+```text
+F0 7D 47 4C 4D 01 30 05 09 05 F7
+F0 7D 47 4C 4D 01 30 40 05 F7
+F0 7D 47 4C 4D 01 30 41 05 09 05 F7
+```
 
 ### The mixer: `SET_PARAMETER` `10`-`1F`
 
@@ -226,7 +246,7 @@ and they have their own replies (`44 INFO`, `45 DATA`) and error codes
 - area `02`: the OPL3 bank directory and header;
 - area `04`: the MT-32's ROM timbres, read-only: timbre *n* (0-191, A1-B64
   then the rhythm timbres) at *n* x `02 00`, 256 bytes each;
-- area `10`: settings, section `00` (the `SET_PARAMETER` values at `00`-`09`, `09` read-only,
+- area `10`: settings, section `00` (the `SET_PARAMETER` values at `00`-`09`, `09` read-only here (it restarts the Pi),
   and `10`-`1F`,
   read-only state at `20`-`26`), section `01` (MT-32 gain and reverb gain
   x100, resampler quality 0-4, reversed stereo, reverb 0 as the music says /

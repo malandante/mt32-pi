@@ -147,6 +147,21 @@ class GolemProtocolVectors(unittest.TestCase):
             bytes.fromhex("F0 7D 47 4C 4D 01 24 41 05 09 02 F7"),
         )
 
+    def test_audio_route_set(self):
+        # HDMI (1) with the Next's sound (4): saved, then the Pi restarts
+        self.assertEqual(
+            request(0x30, SET_PARAMETER, (PARAM_AUDIO_OUTPUT, 0x05)),
+            bytes.fromhex("F0 7D 47 4C 4D 01 30 05 09 05 F7"),
+        )
+        self.assertEqual(
+            response(0x30, ACCEPTED, SET_PARAMETER),
+            bytes.fromhex("F0 7D 47 4C 4D 01 30 40 05 F7"),
+        )
+        self.assertEqual(
+            response(0x30, READY, SET_PARAMETER, (PARAM_AUDIO_OUTPUT, 0x05)),
+            bytes.fromhex("F0 7D 47 4C 4D 01 30 41 05 09 05 F7"),
+        )
+
     def test_keys_to_next(self):
         self.assertEqual(
             request(0x23, SET_PARAMETER, (PARAM_KEYS_TO_NEXT, 1)),
