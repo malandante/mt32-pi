@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Golem `SET_PARAMETER 09`, the audio route: where the audio goes
+  (`output_device`: PWM, HDMI or I²S) and whether the Next's own sound is
+  mixed in (`next_input`), so `.golem status` can show it and `.golem audio`
+  change it without taking the card out. A new route is saved to
+  `golem-audio.cfg` (read after `golem.cfg`) and the Pi restarts to apply it.
+  Readable, not writable, in the settings area, section `00`, byte `09`.
 - The mixer: several engines at once. Each MIDI channel can play on its own
   engine (`[golem] channel_engines = 1:minisynth, 10:soundfont`; Golem
   `SET_PARAMETER 10`-`1F`, saved by `SAVE`); the rest follow the active

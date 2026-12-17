@@ -20,6 +20,7 @@ PARAM_USB_IN_THRU = 0x03
 PARAM_KEYS_TO_NEXT = 0x04
 PARAM_OPL3_BANK = 0x05
 PARAM_LOUDNESS = 0x06
+PARAM_AUDIO_OUTPUT = 0x09
 
 SYNTH_OPL3 = 0x02
 
@@ -133,6 +134,32 @@ class GolemProtocolVectors(unittest.TestCase):
         self.assertEqual(
             request(0x22, SET_PARAMETER, (PARAM_MIDI_CHANNELS, 0x7F)),
             bytes.fromhex("F0 7D 47 4C 4D 01 22 05 02 7F F7"),
+        )
+
+    def test_audio_output_query(self):
+        # Report only: I2S (2), no Next input
+        self.assertEqual(
+            request(0x24, SET_PARAMETER, (PARAM_AUDIO_OUTPUT, 0x7F)),
+            bytes.fromhex("F0 7D 47 4C 4D 01 24 05 09 7F F7"),
+        )
+        self.assertEqual(
+            response(0x24, READY, SET_PARAMETER, (PARAM_AUDIO_OUTPUT, 0x02)),
+            bytes.fromhex("F0 7D 47 4C 4D 01 24 41 05 09 02 F7"),
+        )
+
+    def test_audio_route_set(self):
+        # HDMI (1) with the Next's sound (4): saved, then the Pi restarts
+        self.assertEqual(
+            request(0x30, SET_PARAMETER, (PARAM_AUDIO_OUTPUT, 0x05)),
+            bytes.fromhex("F0 7D 47 4C 4D 01 30 05 09 05 F7"),
+        )
+        self.assertEqual(
+            response(0x30, ACCEPTED, SET_PARAMETER),
+            bytes.fromhex("F0 7D 47 4C 4D 01 30 40 05 F7"),
+        )
+        self.assertEqual(
+            response(0x30, READY, SET_PARAMETER, (PARAM_AUDIO_OUTPUT, 0x05)),
+            bytes.fromhex("F0 7D 47 4C 4D 01 30 41 05 09 05 F7"),
         )
 
     def test_keys_to_next(self):
