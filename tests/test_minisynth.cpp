@@ -310,6 +310,42 @@ int main()
 		Check(Engine->GetPatch(0).GetParameter(VCFCutoffFrequency) == 10, "CC 74 sets the cutoff");
 	}
 
+	// The parts a voice leaves out (an LFO at modulation volume 0, the second
+	// VCO in unison) come back when a controller changes the patch: CC 94
+	// detunes the second VCO mid-note and the two beat against each other
+	{
+		auto Engine = NewEngine(48000);
+		CPatch& Patch = Engine->GetPatch(0);
+		PlainSine(Patch);
+		Patch.SetParameter(VCODetune, 100);
+		Patch.SetParameter(VCOModulationVolume, 0);
+		Patch.SetParameter(VCFModulationVolume, 0);
+		Patch.SetParameter(VCAModulationVolume, 0);
+		Engine->ApplyPatch();
+		Engine->ShortMessage(Msg(0x90, 69, 100));
+		std::vector<float> Out;
+		Render(*Engine, Out, 4800);
+		auto Swing = [](const std::vector<float>& Buffer)
+		{
+			// Peak of each 10 ms window: steady for one sine, rising and
+			// falling when two beat
+			float nMin = 10.0f, nMax = 0.0f;
+			for (size_t w = 0; w + 960 <= Buffer.size(); w += 960)
+			{
+				float nPeak = 0.0f;
+				for (size_t i = w; i < w + 960; i += 2)
+					nPeak = std::fmax(nPeak, std::fabs(Buffer[i]));
+				nMin = std::fmin(nMin, nPeak);
+				nMax = std::fmax(nMax, nPeak);
+			}
+			return nMin / nMax;
+		};
+		Check(Swing(Out) > 0.95f, "unison: one steady sine");
+		Engine->ShortMessage(Msg(0xB0, 94, 127));
+		Render(*Engine, Out, 48000);
+		Check(Swing(Out) < 0.5f, "CC 94 mid-note: the second VCO runs again and beats");
+	}
+
 	// Speed: all 16 voices of a bright patch, as a fraction of real time
 	{
 		auto Engine = NewEngine(48000, 16);

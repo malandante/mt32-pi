@@ -157,7 +157,7 @@ void COscillator::NextSample (void)
 {
 	float fFrequency = m_fFrequency;
 
-	if (m_pModulator != 0)
+	if (m_pModulator != 0 && m_fModulationVolume != 0.0f)	// Golem: skipped at 0
 	{
 		fFrequency += m_pModulator->GetOutputLevel () * m_fModulationVolume * 20.0f;
 		if (fFrequency <= 0.0f)
@@ -166,17 +166,17 @@ void COscillator::NextSample (void)
 		}
 	}
 
-	m_fPhase += fFrequency / SAMPLE_RATE;
-	if (m_fPhase >= 1.0f)
-	{
-		m_fPhase -= floorf (m_fPhase);
-	}
-
 	// Golem: square, sawtooth and pulse are band-limited with PolyBLEP, and
 	// the sine table is interpolated. The plain edges folded back above
 	// half the sample rate: on high notes (C7, C8) that sounded as a buzz
 	// of clicks that are not harmonics of the note.
 	const float fStep = fFrequency / SAMPLE_RATE;
+
+	m_fPhase += fStep;
+	if (m_fPhase >= 1.0f)
+	{
+		m_fPhase -= floorf (m_fPhase);
+	}
 
 	switch (m_Waveform)
 	{

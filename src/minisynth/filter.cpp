@@ -46,6 +46,9 @@ CFilter::CFilter (CSynthModule *pInput, CSynthModule *pModulator, CSynthModule *
 	m_fCutoffFrequency (80.0),
 	m_fResonance (50.0),
 	m_fModulationVolume (0.0),
+	m_Q (1.0f),
+	m_fCoefficientsCutoff (-1.0f),
+	m_nCoefficientsAge (CoefficientsInterval),
 	m_X1 (0.0),
 	m_X2 (0.0),
 	m_Y0 (0.0),
@@ -76,6 +79,7 @@ void CFilter::SetResonance (unsigned nPercent)
 	// m_Q = powf (sqrt (2), (m_fResonance - 100.0/5.0) / (100.0/5.0));
 #define LOG_SQRT2	0.34657359f
 	m_Q = expf (LOG_SQRT2 * (m_fResonance - 100.0/5.0) / (100.0/5.0));
+	m_fCoefficientsCutoff = -1.0f;		// Golem: work them out again
 }
 
 void CFilter::SetModulationVolume (float fVolume)
@@ -89,7 +93,10 @@ void CFilter::NextSample (void)
 	float fCutoffFrequency = m_fCutoffFrequency;
 
 	assert (m_pModulator != 0);
-	fCutoffFrequency *= 1.0 + m_pModulator->GetOutputLevel ()*m_fModulationVolume;
+	if (m_fModulationVolume != 0.0f)
+	{
+		fCutoffFrequency *= 1.0f + m_pModulator->GetOutputLevel ()*m_fModulationVolume;
+	}
 
 	assert (m_pEnvelope != 0);
 	fCutoffFrequency *= m_pEnvelope->GetOutputLevel ();
@@ -103,12 +110,27 @@ void CFilter::NextSample (void)
 		fCutoffFrequency = 100;
 	}
 
-	CalculateCoefficients (fCutoffFrequency);
+	// Golem: the coefficients cost an exp, a sine and a cosine, every sample
+	// of every voice; on the Pi 4 at 600 MHz sixteen voices of that ran out
+	// of time and the sound broke up in clicks. They are worked out only
+	// when the cutoff has moved, and then at most every 4th sample (12 kHz
+	// at 48 kHz: a sweep still moves smoothly).
+	if (m_nCoefficientsAge < CoefficientsInterval)
+	{
+		++m_nCoefficientsAge;
+	}
+	if (fCutoffFrequency != m_fCoefficientsCutoff && m_nCoefficientsAge >= CoefficientsInterval)
+	{
+		CalculateCoefficients (fCutoffFrequency);
+		m_fCoefficientsCutoff = fCutoffFrequency;
+		m_nCoefficientsAge = 0;
+	}
 
 	assert (m_pInput != 0);
 	float X0 = m_pInput->GetOutputLevel ();
 
-	m_Y0 = (m_B0_B2*X0 + m_B1*m_X1 + m_B0_B2*m_X2 - m_A1*m_Y1 - m_A2*m_Y2) / m_A0;
+	// Golem: the coefficients come already divided by A0
+	m_Y0 = m_B0_B2*(X0 + m_X2) + m_B1*m_X1 - m_A1*m_Y1 - m_A2*m_Y2;
 
 	m_X2 = m_X1;
 	m_Y2 = m_Y1;
@@ -126,21 +148,22 @@ void CFilter::CalculateCoefficients (float fCutoffFrequency)
 	// optimizing for speed because "a" is fixed: pow(a, b) == exp(log(a)*b)
 	// float F0 = powf (2.0, (m_fCutoffFrequency-100.0) / 10.0) * MAX_FREQ;
 #define LOG_2	0.69314718f
-	float F0 = expf (LOG_2 * (fCutoffFrequency-100.0) / 10.0) * MAX_FREQ;
+	float F0 = expf (LOG_2 * (fCutoffFrequency-100.0f) / 10.0f) * MAX_FREQ;
 	if (F0 > 0.45f * SAMPLE_RATE)		// Golem
 	{
 		F0 = 0.45f * SAMPLE_RATE;
 	}
 
-	float W0 = 2.0*PI * F0 / SAMPLE_RATE;
-	float Alpha = sinf (W0) / (2.0*m_Q);
+	float W0 = 2.0f*PI * F0 / SAMPLE_RATE;
+	float Alpha = sinf (W0) / (2.0f*m_Q);
 	float CosW0 = cosf (W0);
 
-	m_A0 =  1.0 + Alpha;
-	m_A1 = -2.0 * CosW0;
-	m_A2 =  1.0 - Alpha;
-	m_B1 =  1.0 - CosW0;
-	m_B0_B2 = m_B1 / 2.0;		// coefficients B0 and B2 are equal
+	// Golem: divided by A0 here, once, instead of on every sample
+	const float fInvA0 = 1.0f / (1.0f + Alpha);
+	m_A1 = -2.0f * CosW0 * fInvA0;
+	m_A2 = (1.0f - Alpha) * fInvA0;
+	m_B1 = (1.0f - CosW0) * fInvA0;
+	m_B0_B2 = m_B1 / 2.0f;		// coefficients B0 and B2 are equal
 }
 
 } // namespace MiniSynth
