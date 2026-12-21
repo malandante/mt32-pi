@@ -35,6 +35,7 @@ public:
 	~CMixer (void);
 
 	void NextSample (void);
+	void SetSingle (bool bSingle);			// Golem: output input 1 only
 	float GetOutputLevel (void) const;		// returns [-1.0, 1.0]
 
 private:
@@ -42,6 +43,7 @@ private:
 	CSynthModule *m_pInput2;
 
 	float m_fOutputLevel;
+	bool m_bSingle;
 };
 
 } // namespace MiniSynth

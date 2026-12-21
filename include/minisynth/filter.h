@@ -57,7 +57,12 @@ private:
 
 	float m_Q;
 
-	float m_A0;
+	// Golem: the cutoff the coefficients were worked out for, and samples
+	// since then (see NextSample)
+	static const unsigned CoefficientsInterval = 4;
+	float m_fCoefficientsCutoff;
+	unsigned m_nCoefficientsAge;
+
 	float m_A1;
 	float m_A2;
 	float m_B0_B2;
