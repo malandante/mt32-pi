@@ -73,7 +73,16 @@ void CEnvelopeGenerator::NoteOn (float fVelocityLevel)
 	m_fVelocityLevel = fVelocityLevel;
 
 	m_nSampleCount = 0;
-	m_fOutputLevel = 0.0;
+
+	// Golem: the attack starts from the level the voice is at, so a voice
+	// that is stolen or played again while sounding does not drop to zero
+	// in one sample (a click); there it ramps over at least 3 ms
+	m_fAttackLevel = m_fOutputLevel;
+	m_nAttackNowMsec = m_nAttackMsec;
+	if (m_fAttackLevel > 0.0f && m_nAttackNowMsec < MinRetriggerMsec)
+	{
+		m_nAttackNowMsec = MinRetriggerMsec;
+	}
 }
 
 void CEnvelopeGenerator::NoteOff (void)
@@ -105,7 +114,7 @@ void CEnvelopeGenerator::NextSample (void)
 		break;
 
 	case EnvelopeStateAttack:
-		if (CalculateLevel (0.0, m_fVelocityLevel, m_nAttackMsec))
+		if (CalculateLevel (m_fAttackLevel, m_fVelocityLevel, m_nAttackNowMsec))
 		{
 			m_nSampleCount = 0;
 			m_State = EnvelopeStateDecay;

@@ -108,6 +108,43 @@ static const char DigiPiano[] =		// MiniSynth Pi's config/patch0.txt
 	"EGVCAAttack=0\nEGVCADecay=3000\nEGVCASustain=0\nEGVCARelease=300\nVCAModulationVolume=0\n"
 	"ReverbDecay=20\nReverbVolume=0\nSynthVolume=60\n";
 
+// Share of a note's power that is not at its harmonics (aliasing): Goertzel
+// over a Hann window at each harmonic below Nyquist, against the total
+static double AliasShare(const std::vector<float>& Out, unsigned nSampleRate, double nF0)
+{
+	const size_t n = Out.size() / 2;
+	std::vector<double> x(n);
+	double nMean = 0.0;		// a pulse wave has a DC offset: not aliasing
+	for (size_t i = 0; i < n; ++i)
+		nMean += Out[i * 2];
+	nMean /= n;
+	double nTotal = 0.0;
+	for (size_t i = 0; i < n; ++i)
+	{
+		const double w = 0.5 - 0.5 * std::cos(2.0 * M_PI * i / (n - 1));
+		x[i] = (Out[i * 2] - nMean) * w;
+		nTotal += x[i] * x[i];
+	}
+	double nHarmonic = 0.0;
+	for (double f = nF0; f < nSampleRate / 2.0; f += nF0)
+	{
+		const long nCentre = std::lround(f * n / nSampleRate);
+		for (long b = nCentre - 4; b <= nCentre + 4; ++b)
+		{
+			const double c = 2.0 * std::cos(2.0 * M_PI * b / n);
+			double s1 = 0.0, s2 = 0.0;
+			for (size_t i = 0; i < n; ++i)
+			{
+				const double s0 = x[i] + c * s1 - s2;
+				s2 = s1;
+				s1 = s0;
+			}
+			nHarmonic += (s1 * s1 + s2 * s2 - c * s1 * s2) * 2.0 / n;
+		}
+	}
+	return nTotal > 0.0 ? 1.0 - nHarmonic / nTotal : 0.0;
+}
+
 int main()
 {
 	// Tuning: A4 and C8 at 48 kHz (C8 was about 70 cents sharp before the
@@ -186,6 +223,47 @@ int main()
 			Engine->ShortMessage(Msg(0x90, nKey, 100));
 		Check(!Engine->IsKeySounding(60) && Engine->IsKeySounding(64) && Engine->IsKeySounding(61),
 		      "stealing: the oldest note goes, the newest stays");
+	}
+
+	// A stolen voice does not drop to zero in one sample (a click)
+	{
+		auto Engine = NewEngine(48000, 1);
+		PlainSine(Engine->GetPatch(0));
+		Engine->GetPatch(0).SetParameter(EGVCAAttack, 50);	// a slow attack, as an organ's
+		Engine->ApplyPatch();
+		Engine->ShortMessage(Msg(0x90, 60, 100));
+		std::vector<float> Out;
+		const float nPeak = Render(*Engine, Out, 9600);
+		const float nLast = Out[Out.size() - 2];
+		Engine->ShortMessage(Msg(0x90, 64, 100));	// takes the only voice
+		Render(*Engine, Out, 480);
+		float nJump = std::fabs(Out[0] - nLast);
+		for (size_t i = 2; i < 96; i += 2)
+			nJump = std::fmax(nJump, std::fabs(Out[i] - Out[i - 2]));
+		std::printf("     stealing: largest step %.3f of a peak of %.3f\n", nJump, nPeak);
+		Check(nJump < 0.1f * nPeak, "stealing: no jump to silence");
+	}
+
+	// Band-limited square, sawtooth and pulse: little aliasing on a C8
+	{
+		static const unsigned Waves[] = {WaveformSquare, WaveformSawtooth, WaveformPulse25};
+		static const char* const Names[] = {"square", "sawtooth", "pulse 25%"};
+		for (unsigned w = 0; w < 3; ++w)
+		{
+			auto Engine = NewEngine(48000, 1);
+			PlainSine(Engine->GetPatch(0));
+			Engine->GetPatch(0).SetParameter(VCOWaveform, Waves[w]);
+			Engine->ApplyPatch();
+			Engine->ShortMessage(Msg(0x90, 108, 127));
+			std::vector<float> Out;
+			Render(*Engine, Out, 4800);	// past the attack
+			Render(*Engine, Out, 48000);
+			const double nShare = AliasShare(Out, 48000, 440.0 * std::pow(2.0, (108 - 69) / 12.0));
+			std::printf("     C8 %s: %.2f%% of the power is aliasing\n", Names[w], nShare * 100.0);
+			char Name[64];
+			std::snprintf(Name, sizeof Name, "C8 %s: aliasing under 1%%", Names[w]);
+			Check(nShare < 0.01, Name);
+		}
 	}
 
 	// The patch's MIDI channel, program change
