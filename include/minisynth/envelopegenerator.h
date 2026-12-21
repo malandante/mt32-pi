@@ -80,6 +80,10 @@ private:
 	float m_fReleaseLevel;
 
 	float m_fOutputLevel;
+
+	static constexpr unsigned MinRetriggerMsec = 3;
+	float m_fAttackLevel = 0.0f;		// where this attack starts
+	unsigned m_nAttackNowMsec = 0;
 };
 
 } // namespace MiniSynth
