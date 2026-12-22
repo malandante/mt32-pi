@@ -186,6 +186,8 @@ private:
 	void SendGolemStatus(u8 nTransaction);
 	bool SaveGolemSettings();
 	bool ClearGolemSettings();
+	static bool IsValidAudioRoute(u8 nValue);
+	bool SaveAudioRoute(u8 nValue);
 
 	// SET_PARAMETER settings, shared with area 10 of the parameter protocol.
 	// False: no such parameter; bAvailable false: its engine is missing.
@@ -287,6 +289,8 @@ private:
 	golem::CHeldKeys m_HeldKeys;	// for Active Sensing
 
 	volatile bool m_bRunning;
+	bool m_bRebootPending;
+	unsigned m_nRebootTime;
 	volatile bool m_bUITaskDone;
 	bool m_bLEDOn;
 	unsigned m_nLEDOnTime;
