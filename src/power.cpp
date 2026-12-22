@@ -38,7 +38,9 @@ CPower::CPower()
 	  m_nLastActivityTime(0),
 	  m_State(TState::Normal),
 	  m_bBoost(false),
-	  m_bBoostSet(false),
+	  m_bSpeedSet(false),
+	  m_nAudioLoad(0),
+	  m_nCalmSince(0),
 	  m_LastThrottledStatus(0)
 {
 }
@@ -77,16 +79,46 @@ bool CPower::TwoSpeeds()
 	return CCPUThrottle::Get()->GetMinClockRate() >= 500000000;
 }
 
-void CPower::SetBoost(bool bBoost)
+void CPower::ReportAudioLoad(unsigned nPercent)
 {
-	if (m_bBoostSet && bBoost == m_bBoost)
-		return;
-
-	m_bBoost = bBoost;
-	m_bBoostSet = true;
+	m_nAudioLoad = nPercent;
 	if (!TwoSpeeds())
 		return;
 
+	// The firmware starts the CPU at arm_freq: down to the low speed once
+	if (!m_bSpeedSet)
+	{
+		m_bSpeedSet = true;
+		if (m_State == TState::Normal)
+			SetNormalSpeed();
+	}
+
+	// The work as it would be at the low speed
+	CCPUThrottle* const pThrottle = CCPUThrottle::Get();
+	const unsigned nAtLow = m_bBoost ? nPercent * (pThrottle->GetMaxClockRate() / 1000000) / (pThrottle->GetMinClockRate() / 1000000)
+	                                 : nPercent;
+	const unsigned int nTicks = CTimer::Get()->GetTicks();
+
+	if (!m_bBoost)
+	{
+		if (nAtLow >= 50)
+		{
+			m_nCalmSince = nTicks;
+			SetBoost(true);
+		}
+	}
+	else if (nAtLow >= 40)
+		m_nCalmSince = nTicks;
+	else if (nTicks - m_nCalmSince >= 5 * HZ)
+		SetBoost(false);
+}
+
+void CPower::SetBoost(bool bBoost)
+{
+	if (bBoost == m_bBoost)
+		return;
+
+	m_bBoost = bBoost;
 	LOGNOTE("CPU at %s speed", bBoost ? "full" : "low");
 	if (m_State == TState::Normal)
 		SetNormalSpeed();

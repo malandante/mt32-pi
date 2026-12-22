@@ -36,10 +36,11 @@ kernel=kernel8-rpi4.img
 
 # Optimized frequency settings for lower energy use/temperature on Pi 4.
 # Golem: the CPU runs at arm_freq_min (600 MHz, at the lower voltage) and goes
-# up to arm_freq (1000 MHz, at the normal voltage) only while MiniSynth plays:
-# it makes all its voices on one core. With arm_freq_min below 500 the CPU
+# up to arm_freq (1500 MHz, the Pi 4's own speed at its normal voltage) while
+# the audio needs it: chords on MiniSynth or DX7, several engines at once. It
+# comes back down when the work is over. With arm_freq_min below 500 the CPU
 # stays at arm_freq all the time, as before.
-arm_freq=1000
+arm_freq=1500
 arm_freq_min=600
 gpu_freq=100
 over_voltage=0

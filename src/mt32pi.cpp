@@ -198,6 +198,7 @@ CMT32Pi::CMT32Pi(CI2CMaster* pI2CMaster, CSPIMaster* pSPIMaster, CInterruptSyste
 
 	  m_pNextAudio(nullptr),
 	  m_bLoudness(false),
+	  m_nAudioLoad(0),
 	  m_pPisound(nullptr),
 
 	  m_nMasterVolume(100),
@@ -755,16 +756,8 @@ void CMT32Pi::MainTask()
 		}
 #endif
 
-		// Golem: MiniSynth makes all its voices on the audio core; the CPU
-		// goes to full speed while it plays (see power.h)
-		{
-			CSynthBase* Synths[golem::ChannelEngines];
-			const size_t nSynths = SynthsInUse(Synths);
-			bool bBoost = false;
-			for (size_t i = 0; i < nSynths; ++i)
-				bBoost |= m_pMiniSynth && Synths[i] == m_pMiniSynth;
-			CPower::SetBoost(bBoost);
-		}
+		// Golem: the CPU speed follows the audio core's work (see power.h)
+		CPower::ReportAudioLoad(m_nAudioLoad);
 
 		CPower::Update();
 
@@ -913,8 +906,15 @@ void CMT32Pi::AudioTask()
 	// array, so the conversion wrote over FloatBuffer on the stack)
 	s8 IntBuffer[nQueueSizeFrames * nBytesPerFrame + (bI2S ? 0 : 1)];
 
+	// Golem: time spent rendering against the sound made, over 20 ms of
+	// sound at a time, for the CPU speed (see power.h)
+	unsigned nBusyUsecs = 0, nLoadFrames = 0;
+	const unsigned nLoadWindow = m_pConfig->AudioSampleRate / 50;
+
 	while (m_bRunning)
 	{
+		const unsigned nStart = CTimer::GetClockTicks();
+
 		// Frames the output can take, and the synth's share of them
 		const size_t nOutFrames = (nQueueSizeFrames - m_pSound->GetQueueFramesAvail()) / nOversample * nOversample;
 		const size_t nFrames = nOutFrames / nOversample;
@@ -999,6 +999,19 @@ void CMT32Pi::AudioTask()
 		const int nResult = m_pSound->Write(IntBuffer, nWriteBytes);
 		if (nResult != static_cast<int>(nWriteBytes))
 			LOGERR("Sound data dropped");
+
+		if (nFrames)
+		{
+			nBusyUsecs += CTimer::GetClockTicks() - nStart;
+			nLoadFrames += nFrames;
+			if (nLoadFrames >= nLoadWindow)
+			{
+				const unsigned nSoundUsecs = static_cast<unsigned>(static_cast<u64>(nLoadFrames) * 1000000 / m_pConfig->AudioSampleRate);
+				m_nAudioLoad = nBusyUsecs * 100 / nSoundUsecs;
+				nBusyUsecs = 0;
+				nLoadFrames = 0;
+			}
+		}
 	}
 }
 
