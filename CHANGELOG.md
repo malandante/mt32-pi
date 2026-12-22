@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Pi 4: the CPU goes from 600 to 1000 MHz while MiniSynth plays (as the
+  engine or on a mixer channel) and back when it stops, with no restart.
+  Needs the new `[pi4]` lines of `config.txt` (`arm_freq=1000`,
+  `arm_freq_min=600`, `over_voltage=0`); with the old ones nothing changes.
 - The mixer: several engines at once. Each MIDI channel can play on its own
   engine (`[golem] channel_engines = 1:minisynth, 10:soundfont`; Golem
   `SET_PARAMETER 10`-`1F`, saved by `SAVE`); the rest follow the active

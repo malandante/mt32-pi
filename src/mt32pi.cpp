@@ -755,6 +755,17 @@ void CMT32Pi::MainTask()
 		}
 #endif
 
+		// Golem: MiniSynth makes all its voices on the audio core; the CPU
+		// goes to full speed while it plays (see power.h)
+		{
+			CSynthBase* Synths[golem::ChannelEngines];
+			const size_t nSynths = SynthsInUse(Synths);
+			bool bBoost = false;
+			for (size_t i = 0; i < nSynths; ++i)
+				bBoost |= m_pMiniSynth && Synths[i] == m_pMiniSynth;
+			CPower::SetBoost(bBoost);
+		}
+
 		CPower::Update();
 
 		// Check for deferred SoundFont switch
