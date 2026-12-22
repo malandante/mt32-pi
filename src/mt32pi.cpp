@@ -136,6 +136,11 @@ enum class TGolemParameter : u8
 	DX7Cartridge = 0x08,	// 0-127, DX7 cartridge of all channels (SD:dx7/*.syx)
 	AudioOutput  = 0x09,	// the audio route, writing it restarts the Pi: bits 0-1 output_device (0 PWM, 1 HDMI,
 				// 2 I2S), bit 2 the Next's sound mixed in (next_input)
+	CPUClock     = 0x0A,	// read-only: the CPU clock now, in 25 MHz steps (24 = 600, 60 = 1500)
+	AudioLoad    = 0x0B,	// read-only: percent of the time the audio core spends rendering
+	AudioPeak    = 0x0C,	// read-only: the highest AudioLoad since the last query of 0C
+	Temperature  = 0x0D,	// read-only: the SoC temperature in degrees C
+	AudioGaps    = 0x0E,	// read-only: times the output ran dry since the last query of 0E
 	ChannelFirst = 0x10,	// 10-1F: engine of MIDI channel 1-16 (SET_SYNTH value), 0F = active
 	ChannelLast  = 0x1F,
 };
@@ -208,6 +213,8 @@ CMT32Pi::CMT32Pi(CI2CMaster* pI2CMaster, CSPIMaster* pSPIMaster, CInterruptSyste
 	  m_pNextAudio(nullptr),
 	  m_bLoudness(false),
 	  m_nAudioLoad(0),
+	  m_nAudioPeak(0),
+	  m_nAudioGaps(0),
 	  m_pPisound(nullptr),
 
 	  m_nMasterVolume(100),
@@ -928,6 +935,10 @@ void CMT32Pi::AudioTask()
 	{
 		const unsigned nStart = CTimer::GetClockTicks();
 
+		// Nothing left to play: the output ran dry (silence went out)
+		if (m_pSound->GetQueueFramesAvail() == 0)
+			++m_nAudioGaps;
+
 		// Frames the output can take, and the synth's share of them
 		const size_t nOutFrames = (nQueueSizeFrames - m_pSound->GetQueueFramesAvail()) / nOversample * nOversample;
 		const size_t nFrames = nOutFrames / nOversample;
@@ -1021,6 +1032,8 @@ void CMT32Pi::AudioTask()
 			{
 				const unsigned nSoundUsecs = static_cast<unsigned>(static_cast<u64>(nLoadFrames) * 1000000 / m_pConfig->AudioSampleRate);
 				m_nAudioLoad = nBusyUsecs * 100 / nSoundUsecs;
+				if (m_nAudioLoad > m_nAudioPeak)
+					m_nAudioPeak = m_nAudioLoad;
 				nBusyUsecs = 0;
 				nLoadFrames = 0;
 			}
@@ -1685,6 +1698,14 @@ bool CMT32Pi::ParseGolemSysEx(const u8* pData, size_t nSize)
 				return true;
 			}
 
+			// The CPU and audio readings only report
+			if (!bQuery && IsReadOnlyGolemParameter(nParameter) &&
+			    nParameter != static_cast<u8>(TGolemParameter::AudioOutput))
+			{
+				SendGolemError(nTransaction, nCommand, static_cast<u8>(TGolemError::InvalidParameter));
+				return true;
+			}
+
 			// The audio route: output_device and next_input only change at
 			// start-up, so it is saved to golem-audio.cfg and the Pi restarts
 			if (!bQuery && nParameter == static_cast<u8>(TGolemParameter::AudioOutput))
@@ -1738,6 +1759,12 @@ bool CMT32Pi::ParseGolemSysEx(const u8* pData, size_t nSize)
 
 			const u8 Payload[] = {nParameter, nCurrent};
 			SendGolemResponse(nTransaction, static_cast<u8>(TGolemResponse::Ready), nCommand, Payload, sizeof(Payload));
+
+			// The highest load and the gaps count again from here
+			if (nParameter == static_cast<u8>(TGolemParameter::AudioPeak))
+				m_nAudioPeak = 0;
+			else if (nParameter == static_cast<u8>(TGolemParameter::AudioGaps))
+				m_nAudioGaps = 0;
 			return true;
 		}
 
@@ -1991,6 +2018,14 @@ bool CMT32Pi::GetGolemParameterLimits(u8 nParameter, u8& nMax, bool& bAvailable)
 			nMax = 7;
 			return true;
 
+		case TGolemParameter::CPUClock:
+		case TGolemParameter::AudioLoad:
+		case TGolemParameter::AudioPeak:
+		case TGolemParameter::Temperature:
+		case TGolemParameter::AudioGaps:
+			nMax = 127;
+			return true;
+
 		case TGolemParameter::DX7Cartridge:
 			// Unavailable also with no cartridge to choose
 			nMax = static_cast<u8>(m_pDX7Synth && m_pDX7Synth->GetCartridgeCount() ? m_pDX7Synth->GetCartridgeCount() - 1 : 0);
@@ -2008,6 +2043,13 @@ bool CMT32Pi::GetGolemParameterLimits(u8 nParameter, u8& nMax, bool& bAvailable)
 			}
 			return false;
 	}
+}
+
+// 09 (the audio route, written by its own path) and the readings 0A-0E
+bool CMT32Pi::IsReadOnlyGolemParameter(u8 nParameter)
+{
+	return nParameter >= static_cast<u8>(TGolemParameter::AudioOutput) &&
+	       nParameter <= static_cast<u8>(TGolemParameter::AudioGaps);
 }
 
 u8 CMT32Pi::GetGolemParameter(u8 nParameter)
