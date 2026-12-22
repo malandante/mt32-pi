@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Golem `SET_PARAMETER` `0A`-`0E`, read-only readings: CPU clock, audio
+  load (now and the highest since the last query), SoC temperature, and the
+  times the output ran dry. For `.golem status`.
 - Pi 4: the CPU speed follows the audio work, with no restart. It runs at
   600 MHz and goes to 1500 MHz (the Pi 4's own speed) when rendering takes
   half of the time at 600; back to 600 when the work would fit in 40 % there

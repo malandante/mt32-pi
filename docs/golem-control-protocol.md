@@ -204,6 +204,21 @@ F0 7D 47 4C 4D 01 30 40 05 F7
 F0 7D 47 4C 4D 01 30 41 05 09 05 F7
 ```
 
+### CPU and audio readings: `SET_PARAMETER` `0A`-`0E`
+
+Read-only, with `7F`; writing them answers "invalid parameter" (`04`).
+
+| Parameter | Reading |
+| --- | --- |
+| `0A` | CPU clock now, in 25 MHz steps (`18` = 600 MHz, `3C` = 1500 MHz) |
+| `0B` | Audio load: percent of the time the audio core spends rendering, over the last 20 ms of sound |
+| `0C` | The highest audio load since the last query of `0C` (the query starts it again) |
+| `0D` | SoC temperature in degrees C |
+| `0E` | Times the output ran dry (silence went out) since the last query of `0E` (the query starts it again) |
+
+Values above `7F` read as `7F`. On the Pi 4 the CPU runs at `arm_freq_min`
+and goes to `arm_freq` while the audio load needs it (`config.txt`, `[pi4]`).
+
 ### The mixer: `SET_PARAMETER` `10`-`1F`
 
 Parameter `10` + *n* is the engine of MIDI channel *n* + 1: a `SET_SYNTH`
