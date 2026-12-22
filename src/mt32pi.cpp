@@ -2072,6 +2072,11 @@ u8 CMT32Pi::GetGolemParameter(u8 nParameter)
 		case TGolemParameter::DX7Cartridge: return m_pDX7Synth ? static_cast<u8>(m_pDX7Synth->GetCartridge()) : 0;
 		case TGolemParameter::AudioOutput:
 			return static_cast<u8>(m_pConfig->AudioOutputDevice) | (m_pNextAudio ? 4 : 0);
+		case TGolemParameter::CPUClock:     return Clip127(CCPUThrottle::Get()->GetClockRate() / 25000000);
+		case TGolemParameter::AudioLoad:    return Clip127(m_nAudioLoad);
+		case TGolemParameter::AudioPeak:    return Clip127(m_nAudioPeak);
+		case TGolemParameter::Temperature:  return Clip127(CCPUThrottle::Get()->GetTemperature());
+		case TGolemParameter::AudioGaps:    return Clip127(m_nAudioGaps);
 		default:
 			if (nParameter >= static_cast<u8>(TGolemParameter::ChannelFirst) &&
 			    nParameter <= static_cast<u8>(TGolemParameter::ChannelLast))
