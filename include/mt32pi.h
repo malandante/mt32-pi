@@ -307,6 +307,7 @@ private:
 
 	// [golem] loudness: set by the main task, applied by the audio task
 	volatile bool m_bLoudness;
+	volatile unsigned m_nAudioLoad;		// Golem: percent, from the audio core
 	Loudness::CLimiter m_Limiter;
 	Loudness::CLimiter m_MixLimiter;	// keeps the synth plus the Next's sound from clipping
 

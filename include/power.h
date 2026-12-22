@@ -35,6 +35,16 @@ public:
 	void Awaken();
 	void SetPowerSaveTimeout(u16 nSeconds) { m_nPowerSaveTimeout = nSeconds; }
 
+	// Golem: the CPU follows the audio work. The audio core reports how
+	// much of the time it spends rendering (percent of the sound it makes);
+	// above half of it at arm_freq_min (600 MHz) the CPU goes to arm_freq
+	// (1500 MHz, the Pi 4's own speed), and back when the work would fit
+	// in 40 % at arm_freq_min for 5 seconds. Only when config.txt sets
+	// arm_freq_min to 500 MHz or more (sdcard/config.txt, [pi4]); with the
+	// old settings (arm_freq_min=100) the CPU stays at arm_freq as before.
+	void ReportAudioLoad(unsigned nPercent);
+	unsigned GetAudioLoad() const { return m_nAudioLoad; }
+
 protected:
 	virtual void OnEnterPowerSavingMode();
 	virtual void OnExitPowerSavingMode();
@@ -50,10 +60,17 @@ private:
 	};
 
 	void UpdateThrottledStatus();
+	void SetBoost(bool bBoost);
+	void SetNormalSpeed();
+	static bool TwoSpeeds();
 
 	u16 m_nPowerSaveTimeout;
 	unsigned int m_nLastActivityTime;
 	TState m_State;
+	bool m_bBoost;
+	bool m_bSpeedSet;
+	unsigned m_nAudioLoad;
+	unsigned int m_nCalmSince;
 
 	CBcmPropertyTags m_Tags;
 	u32 m_LastThrottledStatus;
