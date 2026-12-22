@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- MiniSynth: a DC blocker (10 Hz high-pass) on the output. Chords of pulse
+  waves through a low cutoff (STRNG-MACH) came out almost all offset, which
+  drove the loudness limiter and the Next's input to silence from the
+  seventh note.
+
 ### Added
 
 - The mixer: several engines at once. Each MIDI channel can play on its own

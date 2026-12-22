@@ -58,7 +58,10 @@ public:
 		m_nVoices (nVoices < 1 ? 1 : nVoices > MaxVoices ? MaxVoices : nVoices),
 		m_nAge (0),
 		m_bSustain (false),
-		m_fVolume (0.0f)
+		m_fVolume (0.0f),
+		m_fDCBlock (1.0f - 2.0f * 3.14159265f * 10.0f / SAMPLE_RATE),
+		m_fDCInLeft (0.0f), m_fDCOutLeft (0.0f),
+		m_fDCInRight (0.0f), m_fDCOutRight (0.0f)
 	{
 		for (unsigned i = 0; i < MaxVoices; i++)
 		{
@@ -213,8 +216,22 @@ public:
 
 			m_Reverb.NextSample (fSum);
 
-			const float fLeft = m_Reverb.GetOutputLevelLeft () * fLevel;
-			const float fRight = m_Reverb.GetOutputLevelRight () * fLevel;
+			// Golem: DC blocker, a 10 Hz high-pass on each side. A pulse wave
+			// sits off centre (a 12.5 % pulse averages -0.75), and the low-pass
+			// keeps that offset while it takes the high notes away: a chord of
+			// pulses on STRNG-MACH was almost all offset (-0.2 of full scale
+			// at seven notes, -0.01 of sound). That much offset drove the
+			// loudness limiter and the Next's input to silence, and on any
+			// output it pushes the sound against one end of the scale.
+			const float fInLeft = m_Reverb.GetOutputLevelLeft ();
+			const float fInRight = m_Reverb.GetOutputLevelRight ();
+			m_fDCOutLeft = fInLeft - m_fDCInLeft + m_fDCBlock * m_fDCOutLeft;
+			m_fDCOutRight = fInRight - m_fDCInRight + m_fDCBlock * m_fDCOutRight;
+			m_fDCInLeft = fInLeft;
+			m_fDCInRight = fInRight;
+
+			const float fLeft = m_fDCOutLeft * fLevel;
+			const float fRight = m_fDCOutRight * fLevel;
 
 			const float fAbsLeft = fabsf (fLeft), fAbsRight = fabsf (fRight);
 			if (fAbsLeft > fPeak)
@@ -410,6 +427,11 @@ private:
 
 	bool m_bSustain;
 	float m_fVolume;
+
+	// Golem: DC blocker on the output (see Render)
+	const float m_fDCBlock;
+	float m_fDCInLeft, m_fDCOutLeft;
+	float m_fDCInRight, m_fDCOutRight;
 
 	CReverbModule m_Reverb;
 };
