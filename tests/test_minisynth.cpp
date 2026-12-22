@@ -346,6 +346,33 @@ int main()
 		Check(Swing(Out) < 0.5f, "CC 94 mid-note: the second VCO runs again and beats");
 	}
 
+	// No offset on the output: a chord of 12.5 % pulses averages -0.75 a
+	// voice before the DC blocker (it drove the limiter and the Next's input
+	// to silence on STRNG-MACH)
+	{
+		auto Engine = NewEngine(48000);
+		CPatch& Patch = Engine->GetPatch(0);
+		PlainSine(Patch);
+		Patch.SetParameter(VCOWaveform, WaveformPulse12);
+		Patch.SetParameter(SynthVolume, 40);	// well under clipping
+		Engine->ApplyPatch();
+		for (uint8_t k = 60; k < 67; ++k)
+			Engine->ShortMessage(Msg(0x90, k, 100));
+		std::vector<float> Out;
+		Render(*Engine, Out, 48000);
+		double fSum = 0.0, fSquares = 0.0;
+		const size_t nFrom = Out.size() / 2;	// the second half second
+		for (size_t i = nFrom; i < Out.size(); ++i)
+		{
+			fSum += Out[i];
+			fSquares += Out[i] * Out[i];
+		}
+		const double fMean = fSum / (Out.size() - nFrom);
+		const double fRMS = std::sqrt(fSquares / (Out.size() - nFrom));
+		std::printf("  pulse 12.5%% chord: mean %.5f, rms %.4f\n", fMean, fRMS);
+		Check(std::fabs(fMean) < 0.01 * fRMS, "pulse chord: no offset on the output");
+	}
+
 	// Speed: all 16 voices of a bright patch, as a fraction of real time
 	{
 		auto Engine = NewEngine(48000, 16);
