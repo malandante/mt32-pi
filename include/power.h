@@ -35,6 +35,12 @@ public:
 	void Awaken();
 	void SetPowerSaveTimeout(u16 nSeconds) { m_nPowerSaveTimeout = nSeconds; }
 
+	// Golem: the CPU at arm_freq only while a heavy engine (MiniSynth)
+	// plays, otherwise at arm_freq_min. Only when config.txt sets
+	// arm_freq_min to 500 MHz or more (see sdcard/config.txt, [pi4]); with
+	// the old settings (arm_freq_min=100) the CPU stays at arm_freq as before.
+	void SetBoost(bool bBoost);
+
 protected:
 	virtual void OnEnterPowerSavingMode();
 	virtual void OnExitPowerSavingMode();
@@ -50,10 +56,14 @@ private:
 	};
 
 	void UpdateThrottledStatus();
+	void SetNormalSpeed();
+	static bool TwoSpeeds();
 
 	u16 m_nPowerSaveTimeout;
 	unsigned int m_nLastActivityTime;
 	TState m_State;
+	bool m_bBoost;
+	bool m_bBoostSet;
 
 	CBcmPropertyTags m_Tags;
 	u32 m_LastThrottledStatus;

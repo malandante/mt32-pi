@@ -37,6 +37,8 @@ CPower::CPower()
 	: m_nPowerSaveTimeout(300),
 	  m_nLastActivityTime(0),
 	  m_State(TState::Normal),
+	  m_bBoost(false),
+	  m_bBoostSet(false),
 	  m_LastThrottledStatus(0)
 {
 }
@@ -64,10 +66,35 @@ void CPower::Awaken()
 	if (m_State == TState::Normal)
 		return;
 
-	CCPUThrottle::Get()->SetSpeed(TCPUSpeed::CPUSpeedMaximum);
 	m_State = TState::Normal;
+	SetNormalSpeed();
 
 	OnExitPowerSavingMode();
+}
+
+bool CPower::TwoSpeeds()
+{
+	return CCPUThrottle::Get()->GetMinClockRate() >= 500000000;
+}
+
+void CPower::SetBoost(bool bBoost)
+{
+	if (m_bBoostSet && bBoost == m_bBoost)
+		return;
+
+	m_bBoost = bBoost;
+	m_bBoostSet = true;
+	if (!TwoSpeeds())
+		return;
+
+	LOGNOTE("CPU at %s speed", bBoost ? "full" : "low");
+	if (m_State == TState::Normal)
+		SetNormalSpeed();
+}
+
+void CPower::SetNormalSpeed()
+{
+	CCPUThrottle::Get()->SetSpeed(!TwoSpeeds() || m_bBoost ? TCPUSpeed::CPUSpeedMaximum : TCPUSpeed::CPUSpeedLow);
 }
 
 void CPower::OnEnterPowerSavingMode()
