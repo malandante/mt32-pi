@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- MiniSynth: volume (CC 7) and expression (CC 11) are each channel's, on top
+  of the patch's volume, with the General MIDI curve. CC 7 used to set the
+  patch's volume (MiniSynth Pi's map): a General MIDI song played 13 to
+  20 dB louder than on the other engines, and left the patch changed.
 - MiniSynth: a DC blocker (10 Hz high-pass) on the output. Chords of pulse
   waves through a low cutoff (STRNG-MACH) came out almost all offset, which
   drove the loudness limiter and the Next's input to silence from the
