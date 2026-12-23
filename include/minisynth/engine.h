@@ -28,7 +28,8 @@
 // Pi). Golem additions: a voice is stolen from the oldest note (MiniSynth Pi
 // took the voice of the last note played), sustain pedal (CC 64), pitch bend
 // (2 semitones), All Sound Off (CC 120), Reset All Controllers (CC 121) and All
-// Notes Off (CC 123).
+// Notes Off (CC 123). Volume (CC 7) and expression (CC 11) are each channel's,
+// on top of the patch's volume, with the General MIDI curve.
 //
 #ifndef _minisynth_engine_h
 #define _minisynth_engine_h
@@ -67,8 +68,10 @@ public:
 		{
 			m_nVoiceAge[i] = 0;
 			m_bHeld[i] = false;
+			m_ucVoiceChannel[i] = 0;
 		}
 
+		ResetChannelVolumes ();
 		ApplyPatch ();
 	}
 
@@ -116,6 +119,7 @@ public:
 		{
 			AllSoundOff ();
 			ResetControllers ();
+			ResetChannelVolumes ();
 			return;
 		}
 
@@ -133,7 +137,7 @@ public:
 		case 0x90:
 			if (nData2)
 			{
-				NoteOn (nData1, nData2);
+				NoteOn (nData1, nData2, nStatus & 0x0F);
 			}
 			else
 			{
@@ -142,7 +146,7 @@ public:
 			break;
 
 		case 0xB0:
-			ControlChange (nData1, nData2);
+			ControlChange (nData1, nData2, nStatus & 0x0F);
 			break;
 
 		case 0xC0:
@@ -210,7 +214,7 @@ public:
 				if (m_Voice[i].GetState () != VoiceStateIdle)
 				{
 					m_Voice[i].NextSample ();
-					fSum += m_Voice[i].GetOutputLevel ();
+					fSum += m_Voice[i].GetOutputLevel () * m_fChannelGain[m_ucVoiceChannel[i]];
 				}
 			}
 
@@ -258,7 +262,7 @@ private:
 		return nWanted == 0 || nWanted == nChannel + 1u;
 	}
 
-	void NoteOn (uint8_t ucKeyNumber, uint8_t ucVelocity)
+	void NoteOn (uint8_t ucKeyNumber, uint8_t ucVelocity, uint8_t ucChannel = 0)
 	{
 		// the voice already playing this key, else a free one, else the
 		// oldest released one, else the oldest
@@ -292,6 +296,26 @@ private:
 		m_Voice[nVoice].NoteOn (ucKeyNumber, ucVelocity);
 		m_nVoiceAge[nVoice] = ++m_nAge;
 		m_bHeld[nVoice] = false;
+		m_ucVoiceChannel[nVoice] = ucChannel & 0x0F;
+	}
+
+	// Golem: General MIDI's start: volume 100, expression 127
+	void ResetChannelVolumes (void)
+	{
+		for (unsigned i = 0; i < 16; i++)
+		{
+			m_ucChannelVolume[i] = 100;
+			m_ucChannelExpression[i] = 127;
+			UpdateChannelGain (i);
+		}
+	}
+
+	// The General MIDI curve, as FluidSynth's: (volume x expression / 127^2)^2,
+	// -4 dB at volume 100
+	void UpdateChannelGain (unsigned nChannel)
+	{
+		const float fLevel = m_ucChannelVolume[nChannel] * m_ucChannelExpression[nChannel] / (127.0f * 127.0f);
+		m_fChannelGain[nChannel] = fLevel * fLevel;
 	}
 
 	unsigned Oldest (bool bReleasedOnly) const
@@ -360,10 +384,24 @@ private:
 		SetBend (8192);
 	}
 
-	void ControlChange (uint8_t nController, uint8_t nValue)
+	void ControlChange (uint8_t nController, uint8_t nValue, uint8_t ucChannel = 0)
 	{
 		switch (nController)
 		{
+		// Golem: volume and expression are the channel's. In MiniSynth Pi
+		// CC 7 set the patch's volume (cubic curve): the CC 7 of a General
+		// MIDI song (100-127 on every channel) took the patch from its 50 to
+		// 80-100, 13 to 20 dB louder than the other engines.
+		case 7:
+			m_ucChannelVolume[ucChannel & 0x0F] = nValue;
+			UpdateChannelGain (ucChannel & 0x0F);
+			return;
+
+		case 11:
+			m_ucChannelExpression[ucChannel & 0x0F] = nValue;
+			UpdateChannelGain (ucChannel & 0x0F);
+			return;
+
 		case 64:			// sustain pedal
 			m_bSustain = nValue >= 64;
 			if (!m_bSustain)
@@ -376,8 +414,10 @@ private:
 			AllSoundOff ();
 			return;
 
-		case 121:			// Reset All Controllers
+		case 121:			// Reset All Controllers (expression too, not volume)
 			ResetControllers ();
+			m_ucChannelExpression[ucChannel & 0x0F] = 127;
+			UpdateChannelGain (ucChannel & 0x0F);
 			return;
 
 		case 123:			// All Notes Off (held notes too)
@@ -398,7 +438,6 @@ private:
 		TSynthParameter Parameter = SynthParameterUnknown;
 		switch (nController)
 		{
-		case 7:		Parameter = SynthVolume;	break;
 		case 71:	Parameter = VCFResonance;	break;
 		case 74:	Parameter = VCFCutoffFrequency;	break;
 		case 91:	Parameter = ReverbVolume;	break;
@@ -423,6 +462,10 @@ private:
 	unsigned m_nVoices;
 	unsigned m_nVoiceAge[MaxVoices];
 	bool m_bHeld[MaxVoices];		// key released while the pedal is down
+	uint8_t m_ucVoiceChannel[MaxVoices];	// Golem: the channel of the voice's note
+	uint8_t m_ucChannelVolume[16];		// Golem: CC 7
+	uint8_t m_ucChannelExpression[16];	// Golem: CC 11
+	float m_fChannelGain[16];
 	unsigned m_nAge;
 
 	bool m_bSustain;
