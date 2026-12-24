@@ -296,6 +296,7 @@ private:
 	bool m_bRebootPending;
 	unsigned m_nRebootTime;
 	volatile bool m_bUITaskDone;
+	volatile bool m_bTasksStarted;	// set by the main task: a panic from then on restarts the Pi
 	bool m_bLEDOn;
 	unsigned m_nLEDOnTime;
 

@@ -21,6 +21,7 @@
 //
 
 #include <circle/bcm2835.h>
+#include <circle/bcmwatchdog.h>
 #include <circle/machineinfo.h>
 #include <circle/memio.h>
 #include <circle/memory.h>
@@ -213,6 +214,7 @@ CMT32Pi::CMT32Pi(CI2CMaster* pI2CMaster, CSPIMaster* pSPIMaster, CInterruptSyste
 	  m_bRebootPending(false),
 	  m_nRebootTime(0),
 	  m_bUITaskDone(false),
+	  m_bTasksStarted(false),
 	  m_bLEDOn(false),
 	  m_nLEDOnTime(0),
 
@@ -706,6 +708,7 @@ void CMT32Pi::MainTask()
 	CScheduler* const pScheduler = CScheduler::Get();
 
 	LOGNOTE("Main task on Core 0 starting up");
+	m_bTasksStarted = true;
 
 	Awaken();
 
@@ -2955,6 +2958,15 @@ void CMT32Pi::IRQMIDIReceiveHandler(const u8* pData, size_t nSize)
 
 void CMT32Pi::PanicHandler()
 {
+	// Once running, a failure restarts the Pi (back in about 10 s) instead of
+	// stopping it with the last sound buffer looping and no answer to the
+	// Next. A failure while starting still stops, so it cannot loop.
+	if (s_pThis && s_pThis->m_bTasksStarted)
+	{
+		CBcmWatchdog Watchdog;
+		Watchdog.Start(2);
+	}
+
 	if (!s_pThis || !s_pThis->m_pLCD)
 		return;
 
