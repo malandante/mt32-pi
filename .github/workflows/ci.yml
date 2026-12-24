@@ -98,6 +98,11 @@ jobs:
             build-adlmidi-host/libADLMIDI.a -o test_opl3midi
           ./test_opl3midi
 
+      - name: I2S clock trim
+        run: |
+          g++ -std=c++14 -Wall -Wextra -Werror -Iinclude tests/test_i2strim.cpp -o test_i2strim
+          ./test_i2strim
+
       - name: Mixer channel map
         run: |
           g++ -std=c++14 -Wall -Wextra -Werror -Iinclude tests/test_channelmap.cpp -o test_channelmap

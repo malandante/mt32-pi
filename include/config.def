@@ -72,6 +72,9 @@ CFG(reversed_stereo,		bool,				AudioReversedStereo,			false						)
 CFG(next_input,			bool,				AudioNextInput,				false						)
 CFG(next_input_gain,		float,				AudioNextInputGain,			1.0f						)
 CFG(next_input_rate,		int,				AudioNextInputRate,			32000						)
+// The Pi's I2S clock, in parts per million (-64 to 62), matched to the Next's
+// when output_device = i2s (include/golem/i2strim.h)
+CFG(i2s_trim,			int,				AudioI2STrim,				0						)
 CFG(pwm_oversampling,		bool,				AudioPWMOversampling,			true						)
 CFG(pwm_dither,			TPWMDither,			AudioPWMDither,				TPWMDither::Shaped				)
 END_SECTION

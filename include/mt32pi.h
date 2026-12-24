@@ -190,6 +190,8 @@ private:
 	static bool IsReadOnlyGolemParameter(u8 nParameter);
 	static u8 Clip127(unsigned nValue) { return nValue > 127 ? 127 : static_cast<u8>(nValue); }
 	bool SaveAudioRoute(u8 nValue);
+	bool HasI2SClock() const;
+	void ApplyI2STrim(int nPPM);
 
 	// SET_PARAMETER settings, shared with area 10 of the parameter protocol.
 	// False: no such parameter; bAvailable false: its engine is missing.
@@ -312,6 +314,8 @@ private:
 	volatile unsigned m_nAudioLoad;		// Golem: percent, from the audio core
 	volatile unsigned m_nAudioPeak;		// Golem: highest m_nAudioLoad since SET_PARAMETER 0C
 	volatile unsigned m_nAudioGaps;		// Golem: output ran dry, since SET_PARAMETER 0E
+	volatile float m_nNextInputGain;	// Golem: the Next's sound in the mix (SET_PARAMETER 0F)
+	int m_nI2STrim;				// Golem: the Pi's I2S clock, ppm (SET_PARAMETER 28)
 	Loudness::CLimiter m_Limiter;
 	Loudness::CLimiter m_MixLimiter;	// keeps the synth plus the Next's sound from clipping
 

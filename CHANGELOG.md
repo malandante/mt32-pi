@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Golem `SET_PARAMETER 0F`, the level of the Next's sound where the Golem
+  mixes it (`next_input`), in percent, changed at once (`.golem set next`).
+  `SAVE` writes it as `next_input_gain`.
+- Golem `SET_PARAMETER 28` and `[audio] i2s_trim`: the Pi's I²S clock moved
+  by -64 to +62 ppm to match the Next's, which spaces out the faint regular
+  click heard through the Next (a sample read twice or skipped where the two
+  crystals differ). Changed at once from the Next (`.golem set clock`);
+  `SAVE` writes it.
+
 ## [golem-1.5.0] - 2026-12-24
 
 Use it with golem-next 1.5.0 on the Next, for `.golem channel`, `.golem

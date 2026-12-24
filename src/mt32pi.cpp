@@ -20,7 +20,11 @@
 // mt32-pi. If not, see <http://www.gnu.org/licenses/>.
 //
 
+#include <circle/bcm2835.h>
+#include <circle/machineinfo.h>
+#include <circle/memio.h>
 #include <circle/memory.h>
+#include <circle/synchronize.h>
 #include <circle/serial.h>
 #include <circle/sound/hdmisoundbasedevice.h>
 #include <circle/sound/i2ssoundbasedevice.h>
@@ -34,6 +38,7 @@
 #include "lcd/ui.h"
 #include "mt32pi.h"
 #include "golem/channelmap.h"
+#include "golem/i2strim.h"
 #include "pwmoutput.h"
 
 #define MT32_PI_NAME "mt32-pi"
@@ -141,8 +146,11 @@ enum class TGolemParameter : u8
 	AudioPeak    = 0x0C,	// read-only: the highest AudioLoad since the last query of 0C
 	Temperature  = 0x0D,	// read-only: the SoC temperature in degrees C
 	AudioGaps    = 0x0E,	// read-only: times the output ran dry since the last query of 0E
+	NextLevel    = 0x0F,	// 0-126: the Next's sound in the mix, percent (next_input only)
 	ChannelFirst = 0x10,	// 10-1F: engine of MIDI channel 1-16 (SET_SYNTH value), 0F = active
 	ChannelLast  = 0x1F,
+	I2STrim      = 0x28,	// 0-126: the Pi's I2S clock, value - 64 ppm (output_device = i2s only); after
+				// 20-27, which area 10 of the parameter protocol has for its own readings
 };
 constexpr u8 GolemParameterQuery = 0x7F;
 
@@ -215,6 +223,8 @@ CMT32Pi::CMT32Pi(CI2CMaster* pI2CMaster, CSPIMaster* pSPIMaster, CInterruptSyste
 	  m_nAudioLoad(0),
 	  m_nAudioPeak(0),
 	  m_nAudioGaps(0),
+	  m_nNextInputGain(1.0f),
+	  m_nI2STrim(0),
 	  m_pPisound(nullptr),
 
 	  m_nMasterVolume(100),
@@ -372,6 +382,10 @@ bool CMT32Pi::Initialize(bool bSerialMIDIAvailable)
 			m_pSound = new CI2SSoundBaseDevice(m_pInterrupt, m_pConfig->AudioSampleRate, m_pConfig->AudioChunkSize, bSlave, pI2CMaster);
 			Format = TSoundFormat::SoundFormatSigned24_32;
 
+			// The clock matched to the Next's (golem/i2strim.h)
+			if (!bSlave && m_pConfig->AudioI2STrim)
+				ApplyI2STrim(m_pConfig->AudioI2STrim);
+
 			break;
 		}
 	}
@@ -479,6 +493,11 @@ bool CMT32Pi::Initialize(bool bSerialMIDIAvailable)
 		SetMasterVolume(m_pConfig->GolemVolume);
 	if (m_pConfig->GolemEffects >= 0 && m_pSoundFontSynth)
 		m_pSoundFontSynth->SetEffects(m_pConfig->GolemEffects != 0);
+	// The Next's level in the mix (next_input_gain; SET_PARAMETER 0F changes
+	// it) and the I2S clock trim (SET_PARAMETER 28)
+	m_nNextInputGain = m_pConfig->AudioNextInputGain < 0.0f ? 0.0f : m_pConfig->AudioNextInputGain;
+	m_nI2STrim = golem::i2strim::PPMFromValue(golem::i2strim::ValueFromPPM(m_pConfig->AudioI2STrim));
+
 	// auto: on with the headphone jack, whose hiss is then lower next to the
 	// music (found by ear, 1.4.0 test session); off otherwise
 	m_bLoudness = m_pConfig->GolemLoudness == CConfig::TLoudness::On ||
@@ -890,7 +909,6 @@ void CMT32Pi::AudioTask()
 	const u8 nBytesPerFrame = 2 * nBytesPerSample;
 
 	const size_t nQueueSizeFrames = m_pSound->GetQueueSizeFrames();
-	const float nNextInputGain = m_pConfig->AudioNextInputGain;
 	// The I2S link from the Next runs at its own rate (next_input_rate)
 	const float nNextInputStep = static_cast<float>(NextInputRate()) / static_cast<float>(m_pConfig->AudioSampleRate);
 	bool bLimiting = false;
@@ -973,7 +991,7 @@ void CMT32Pi::AudioTask()
 
 		if (m_pNextAudio)
 		{
-			m_pNextAudio->MixInto(FloatBuffer, nFrames, nNextInputGain, nNextInputStep);
+			m_pNextAudio->MixInto(FloatBuffer, nFrames, m_nNextInputGain, nNextInputStep);
 			m_MixLimiter.Process(FloatBuffer, nFrames);
 		}
 		else if (nSynths > 1)
@@ -1851,6 +1869,11 @@ bool CMT32Pi::SaveGolemSettings()
 	if (m_pDrumSynth)
 		n += snprintf(Text + n, sizeof(Text) - n, "\n[drums]\nkit = %u\n", m_pDrumSynth->GetKit());
 
+	// The Next's level and the I2S clock: kept whatever the route, for when it applies
+	n += snprintf(Text + n, sizeof(Text) - n, "\n[audio]\nnext_input_gain = %d.%02d\ni2s_trim = %d\n",
+	              static_cast<int>(m_nNextInputGain * 100.0f + 0.5f) / 100, static_cast<int>(m_nNextInputGain * 100.0f + 0.5f) % 100,
+	              m_nI2STrim);
+
 	n += snprintf(Text + n, sizeof(Text) - n, "\n[golem]\nvolume = %d\nkeys = %s\nloudness = %s\n", m_nMasterVolume,
 	              m_pConfig->GolemKeysToNext ? "on" : "off", m_bLoudness ? "on" : "off");
 	if (m_pSoundFontSynth && m_pSoundFontSynth->HasEffectsSet())
@@ -1893,6 +1916,47 @@ bool CMT32Pi::SaveGolemSettings()
 	LOGNOTE("Settings saved to golem.cfg");
 	LCDLog(TLCDLogType::Notice, "Settings saved");
 	return true;
+}
+
+// The Pi makes the I2S bit and frame clocks: output to the Next, without a
+// Pisound (which makes them itself)
+bool CMT32Pi::HasI2SClock() const
+{
+	return m_pConfig->AudioOutputDevice == CConfig::TAudioOutputDevice::I2S && !m_pPisound && m_pSound;
+}
+
+// The PCM clock divider for the trim, changed as the BCM2835 manual asks:
+// clock disabled, wait until it has stopped, divider, enable. The I2S block
+// waits those few microseconds and goes on. golem/i2strim.h has the rest.
+void CMT32Pi::ApplyI2STrim(int nPPM)
+{
+	nPPM = nPPM < golem::i2strim::MinPPM ? golem::i2strim::MinPPM : nPPM > golem::i2strim::MaxPPM ? golem::i2strim::MaxPPM : nPPM;
+	m_nI2STrim = nPPM;
+	if (!HasI2SClock())
+		return;
+
+	constexpr unsigned ClockPCM = 5;	// GPIOClockPCM
+	constexpr unsigned SourcePLLD = 6;	// GPIOClockSourcePLLD
+	const uintptr nCtlReg = ARM_CM_GP0CTL + ClockPCM * 8;
+	const uintptr nDivReg = ARM_CM_GP0DIV + ClockPCM * 8;
+	constexpr u32 CtlEnable = 1 << 4, CtlBusy = 1 << 7;
+
+	const unsigned nSource = CMachineInfo::Get()->GetGPIOClockSourceRate(SourcePLLD);
+	const golem::i2strim::TDivider Div = golem::i2strim::Divider(nSource, m_pConfig->AudioSampleRate, nPPM);
+
+	PeripheralEntry();
+	const u32 nCtl = (read32(nCtlReg) & 0xFFFFFF) & ~CtlEnable;
+	write32(nCtlReg, ARM_CM_PASSWD | nCtl);
+	for (unsigned i = 0; i < 100000 && (read32(nCtlReg) & CtlBusy); ++i)
+		;
+	write32(nDivReg, ARM_CM_PASSWD | (Div.nDivI << 12) | Div.nDivF);
+	const u32 nNewCtl = (Div.nMASH << 9) | SourcePLLD;
+	write32(nCtlReg, ARM_CM_PASSWD | nNewCtl);
+	write32(nCtlReg, ARM_CM_PASSWD | nNewCtl | CtlEnable);
+	PeripheralExit();
+
+	LOGNOTE("I2S clock %s%d ppm: divider %u + %u/4096", nPPM < 0 ? "-" : "+", nPPM < 0 ? -nPPM : nPPM, Div.nDivI, Div.nDivF);
+	LCDLog(TLCDLogType::Notice, "I2S clock: %+d ppm", nPPM);
 }
 
 // SET_PARAMETER 09 values: bits 0-1 output_device (0 PWM, 1 HDMI, 2 I2S), bit 2
@@ -2026,6 +2090,18 @@ bool CMT32Pi::GetGolemParameterLimits(u8 nParameter, u8& nMax, bool& bAvailable)
 			nMax = 127;
 			return true;
 
+		case TGolemParameter::NextLevel:
+			// Only where the Golem mixes the Next's sound (next_input)
+			nMax = 126;
+			bAvailable = m_pNextAudio != nullptr;
+			return true;
+
+		case TGolemParameter::I2STrim:
+			// Only where the Pi makes the I2S clock (output_device = i2s)
+			nMax = 126;
+			bAvailable = HasI2SClock();
+			return true;
+
 		case TGolemParameter::DX7Cartridge:
 			// Unavailable also with no cartridge to choose
 			nMax = static_cast<u8>(m_pDX7Synth && m_pDX7Synth->GetCartridgeCount() ? m_pDX7Synth->GetCartridgeCount() - 1 : 0);
@@ -2077,6 +2153,12 @@ u8 CMT32Pi::GetGolemParameter(u8 nParameter)
 		case TGolemParameter::AudioPeak:    return Clip127(m_nAudioPeak);
 		case TGolemParameter::Temperature:  return Clip127(CCPUThrottle::Get()->GetTemperature());
 		case TGolemParameter::AudioGaps:    return Clip127(m_nAudioGaps);
+		case TGolemParameter::NextLevel:
+		{
+			const unsigned nPercent = static_cast<unsigned>(m_nNextInputGain * 100.0f + 0.5f);
+			return nPercent > 126 ? 126 : static_cast<u8>(nPercent);
+		}
+		case TGolemParameter::I2STrim:      return golem::i2strim::ValueFromPPM(m_nI2STrim);
 		default:
 			if (nParameter >= static_cast<u8>(TGolemParameter::ChannelFirst) &&
 			    nParameter <= static_cast<u8>(TGolemParameter::ChannelLast))
@@ -2145,6 +2227,15 @@ void CMT32Pi::SetGolemParameter(u8 nParameter, u8 nValue)
 		case TGolemParameter::DX7Cartridge:
 			m_pDX7Synth->SetCartridge(nValue);
 			m_pDX7Synth->ReportStatus();
+			break;
+
+		case TGolemParameter::NextLevel:
+			m_nNextInputGain = nValue / 100.0f;
+			LCDLog(TLCDLogType::Notice, "Next level: %d%%", nValue);
+			break;
+
+		case TGolemParameter::I2STrim:
+			ApplyI2STrim(golem::i2strim::PPMFromValue(nValue));
 			break;
 
 		default:

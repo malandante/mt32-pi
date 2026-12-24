@@ -219,6 +219,33 @@ Read-only, with `7F`; writing them answers "invalid parameter" (`04`).
 Values above `7F` read as `7F`. On the Pi 4 the CPU runs at `arm_freq_min`
 and goes to `arm_freq` while the audio load needs it (`config.txt`, `[pi4]`).
 
+### The Next's level: `SET_PARAMETER` `0F`
+
+Where the Golem mixes the Next's own sound (`next_input`, routes `04` and
+`05`), parameter `0F` is its level, in percent (`00`-`7E`; `64` = 100 is
+`next_input_gain = 1.0`). It changes at once, for example to bring the
+beeper down against the Golem. With any other route, "not available"
+(`05`). `SAVE` writes it as `[audio] next_input_gain`. Also byte `0F` of
+section `00` of the settings area.
+
+### The Pi's I²S clock: `SET_PARAMETER` `28`
+
+Through the Next (`output_device = i2s`), the Next holds each sample of the
+Golem and reads it again at its own HDMI audio rate. The two crystals differ
+by some tens of parts per million, so every so often a sample is read twice
+or not at all: a faint, regular click, every 1 / (48000 × the difference)
+seconds (0.4 s at 52 ppm). Parameter `28` moves the Pi's clock to match:
+the value minus `40` (64) in ppm, so `00`-`7E` is -64 to +62 ppm and `40`
+no change. One step of the clock's divider is 1 ppm on the Pi 4 and 1.5 ppm
+on the Pi 3. The change takes effect at once (the clock stops for a few
+microseconds). With any other route, or with a Pisound, "not available"
+(`05`). `SAVE` writes it as `[audio] i2s_trim`. Also byte `28` of section
+`00` of the settings area, after the read-only bytes `20`-`27`.
+
+The difference belongs to each Next and Pi. To find it, play a long high
+note through the Next and count the clicks: they get further apart as the
+value approaches it, and closer together the wrong way.
+
 ### The mixer: `SET_PARAMETER` `10`-`1F`
 
 Parameter `10` + *n* is the engine of MIDI channel *n* + 1: a `SET_SYNTH`
