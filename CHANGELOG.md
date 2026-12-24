@@ -15,6 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   could not fit. Now 128 MB, still leaving the SoundFonts some 800 MB on a
   1 GB board. The drum machine no longer loses about 2 MB at every start,
   nor a block per WAV file over 512 KB (Circle never reuses those).
+- The MT-32 engine ignores a DT1 to 09 00 00-0B 7F 7F, as an MT-32 does.
+  Munt wrote it past the end of its memory, over its factory settings, and
+  the next MT-32 reset (every `.golem play`) then stopped the Pi.
 - A failure once the Golem is running (a panic or a CPU exception) restarts
   the Pi, back in about 10 seconds, instead of stopping it with the last bit
   of sound looping and no answer to the Next.

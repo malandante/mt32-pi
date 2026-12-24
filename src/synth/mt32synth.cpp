@@ -202,8 +202,26 @@ void CMT32Synth::HandleMIDIShortMessage(u32 nMessage)
 	CSynthBase::HandleMIDIShortMessage(nMessage);
 }
 
+// A Roland DT1 to the MT-32 starting at 09 00 00-0B 7F 7F. Munt takes 08 00 00
+// to 0B 7F 7F as its timbre memory but writes 128 timbres further on, as for
+// 08 (the user timbres), so these land past the end of its memory, over its
+// copy of the factory settings: the next reset (every .golem play sends one)
+// then reads a timbre far outside memory and the Pi stops (found in a host
+// soak, 2026-12-25). An MT-32 has nothing there.
+static bool IsUnmappedTimbreWrite(const u8* pData, size_t nSize)
+{
+	return nSize >= 10 && pData[0] == 0xF0 && pData[1] == 0x41 && pData[3] == 0x16 && pData[4] == 0x12 &&
+	       pData[5] >= 0x09 && pData[5] <= 0x0B;
+}
+
 void CMT32Synth::HandleMIDISysExMessage(const u8* pData, size_t nSize)
 {
+	if (IsUnmappedTimbreWrite(pData, nSize))
+	{
+		LOGWARN("Ignored a DT1 to %02X %02X %02X, outside the MT-32's memory", pData[5], pData[6], pData[7]);
+		return;
+	}
+
 	// Munt cuts its reverb tail at the reset: fade it out first (a click
 	// otherwise, louder with the loudness gain)
 	const bool bReset = IsResetSysEx(pData, nSize);
