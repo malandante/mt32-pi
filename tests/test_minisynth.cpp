@@ -108,6 +108,43 @@ static const char DigiPiano[] =		// MiniSynth Pi's config/patch0.txt
 	"EGVCAAttack=0\nEGVCADecay=3000\nEGVCASustain=0\nEGVCARelease=300\nVCAModulationVolume=0\n"
 	"ReverbDecay=20\nReverbVolume=0\nSynthVolume=60\n";
 
+// Share of a note's power that is not at its harmonics (aliasing): Goertzel
+// over a Hann window at each harmonic below Nyquist, against the total
+static double AliasShare(const std::vector<float>& Out, unsigned nSampleRate, double nF0)
+{
+	const size_t n = Out.size() / 2;
+	std::vector<double> x(n);
+	double nMean = 0.0;		// a pulse wave has a DC offset: not aliasing
+	for (size_t i = 0; i < n; ++i)
+		nMean += Out[i * 2];
+	nMean /= n;
+	double nTotal = 0.0;
+	for (size_t i = 0; i < n; ++i)
+	{
+		const double w = 0.5 - 0.5 * std::cos(2.0 * M_PI * i / (n - 1));
+		x[i] = (Out[i * 2] - nMean) * w;
+		nTotal += x[i] * x[i];
+	}
+	double nHarmonic = 0.0;
+	for (double f = nF0; f < nSampleRate / 2.0; f += nF0)
+	{
+		const long nCentre = std::lround(f * n / nSampleRate);
+		for (long b = nCentre - 4; b <= nCentre + 4; ++b)
+		{
+			const double c = 2.0 * std::cos(2.0 * M_PI * b / n);
+			double s1 = 0.0, s2 = 0.0;
+			for (size_t i = 0; i < n; ++i)
+			{
+				const double s0 = x[i] + c * s1 - s2;
+				s2 = s1;
+				s1 = s0;
+			}
+			nHarmonic += (s1 * s1 + s2 * s2 - c * s1 * s2) * 2.0 / n;
+		}
+	}
+	return nTotal > 0.0 ? 1.0 - nHarmonic / nTotal : 0.0;
+}
+
 int main()
 {
 	// Tuning: A4 and C8 at 48 kHz (C8 was about 70 cents sharp before the
@@ -188,6 +225,47 @@ int main()
 		      "stealing: the oldest note goes, the newest stays");
 	}
 
+	// A stolen voice does not drop to zero in one sample (a click)
+	{
+		auto Engine = NewEngine(48000, 1);
+		PlainSine(Engine->GetPatch(0));
+		Engine->GetPatch(0).SetParameter(EGVCAAttack, 50);	// a slow attack, as an organ's
+		Engine->ApplyPatch();
+		Engine->ShortMessage(Msg(0x90, 60, 100));
+		std::vector<float> Out;
+		const float nPeak = Render(*Engine, Out, 9600);
+		const float nLast = Out[Out.size() - 2];
+		Engine->ShortMessage(Msg(0x90, 64, 100));	// takes the only voice
+		Render(*Engine, Out, 480);
+		float nJump = std::fabs(Out[0] - nLast);
+		for (size_t i = 2; i < 96; i += 2)
+			nJump = std::fmax(nJump, std::fabs(Out[i] - Out[i - 2]));
+		std::printf("     stealing: largest step %.3f of a peak of %.3f\n", nJump, nPeak);
+		Check(nJump < 0.1f * nPeak, "stealing: no jump to silence");
+	}
+
+	// Band-limited square, sawtooth and pulse: little aliasing on a C8
+	{
+		static const unsigned Waves[] = {WaveformSquare, WaveformSawtooth, WaveformPulse25};
+		static const char* const Names[] = {"square", "sawtooth", "pulse 25%"};
+		for (unsigned w = 0; w < 3; ++w)
+		{
+			auto Engine = NewEngine(48000, 1);
+			PlainSine(Engine->GetPatch(0));
+			Engine->GetPatch(0).SetParameter(VCOWaveform, Waves[w]);
+			Engine->ApplyPatch();
+			Engine->ShortMessage(Msg(0x90, 108, 127));
+			std::vector<float> Out;
+			Render(*Engine, Out, 4800);	// past the attack
+			Render(*Engine, Out, 48000);
+			const double nShare = AliasShare(Out, 48000, 440.0 * std::pow(2.0, (108 - 69) / 12.0));
+			std::printf("     C8 %s: %.2f%% of the power is aliasing\n", Names[w], nShare * 100.0);
+			char Name[64];
+			std::snprintf(Name, sizeof Name, "C8 %s: aliasing under 1%%", Names[w]);
+			Check(nShare < 0.01, Name);
+		}
+	}
+
 	// The patch's MIDI channel, program change
 	{
 		auto Engine = NewEngine(48000);
@@ -230,6 +308,104 @@ int main()
 		auto Engine = NewEngine(48000);
 		Engine->ShortMessage(Msg(0xB0, 74, 0));
 		Check(Engine->GetPatch(0).GetParameter(VCFCutoffFrequency) == 10, "CC 74 sets the cutoff");
+	}
+
+	// The parts a voice leaves out (an LFO at modulation volume 0, the second
+	// VCO in unison) come back when a controller changes the patch: CC 94
+	// detunes the second VCO mid-note and the two beat against each other
+	{
+		auto Engine = NewEngine(48000);
+		CPatch& Patch = Engine->GetPatch(0);
+		PlainSine(Patch);
+		Patch.SetParameter(VCODetune, 100);
+		Patch.SetParameter(VCOModulationVolume, 0);
+		Patch.SetParameter(VCFModulationVolume, 0);
+		Patch.SetParameter(VCAModulationVolume, 0);
+		Engine->ApplyPatch();
+		Engine->ShortMessage(Msg(0x90, 69, 100));
+		std::vector<float> Out;
+		Render(*Engine, Out, 4800);
+		auto Swing = [](const std::vector<float>& Buffer)
+		{
+			// Peak of each 10 ms window: steady for one sine, rising and
+			// falling when two beat
+			float nMin = 10.0f, nMax = 0.0f;
+			for (size_t w = 0; w + 960 <= Buffer.size(); w += 960)
+			{
+				float nPeak = 0.0f;
+				for (size_t i = w; i < w + 960; i += 2)
+					nPeak = std::fmax(nPeak, std::fabs(Buffer[i]));
+				nMin = std::fmin(nMin, nPeak);
+				nMax = std::fmax(nMax, nPeak);
+			}
+			return nMin / nMax;
+		};
+		Check(Swing(Out) > 0.95f, "unison: one steady sine");
+		Engine->ShortMessage(Msg(0xB0, 94, 127));
+		Render(*Engine, Out, 48000);
+		Check(Swing(Out) < 0.5f, "CC 94 mid-note: the second VCO runs again and beats");
+	}
+
+	// No offset on the output: a chord of 12.5 % pulses averages -0.75 a
+	// voice before the DC blocker (it drove the limiter and the Next's input
+	// to silence on STRNG-MACH)
+	{
+		auto Engine = NewEngine(48000);
+		CPatch& Patch = Engine->GetPatch(0);
+		PlainSine(Patch);
+		Patch.SetParameter(VCOWaveform, WaveformPulse12);
+		Patch.SetParameter(SynthVolume, 40);	// well under clipping
+		Engine->ApplyPatch();
+		for (uint8_t k = 60; k < 67; ++k)
+			Engine->ShortMessage(Msg(0x90, k, 100));
+		std::vector<float> Out;
+		Render(*Engine, Out, 48000);
+		double fSum = 0.0, fSquares = 0.0;
+		const size_t nFrom = Out.size() / 2;	// the second half second
+		for (size_t i = nFrom; i < Out.size(); ++i)
+		{
+			fSum += Out[i];
+			fSquares += Out[i] * Out[i];
+		}
+		const double fMean = fSum / (Out.size() - nFrom);
+		const double fRMS = std::sqrt(fSquares / (Out.size() - nFrom));
+		std::printf("  pulse 12.5%% chord: mean %.5f, rms %.4f\n", fMean, fRMS);
+		Check(std::fabs(fMean) < 0.01 * fRMS, "pulse chord: no offset on the output");
+	}
+
+	// CC 7 is the channel's volume, on top of the patch's: it leaves the
+	// patch alone and the other channels too (a General MIDI song's CC 7 on
+	// every channel made MiniSynth 13 to 20 dB louder than the other engines)
+	{
+		auto Engine = NewEngine(48000);
+		CPatch& Patch = Engine->GetPatch(0);
+		PlainSine(Patch);
+		Patch.SetParameter(SynthVolume, 50);
+		Engine->ApplyPatch();
+		auto Level = [&](void)
+		{
+			std::vector<float> Out;
+			Render(*Engine, Out, 9600);
+			double fSquares = 0.0;
+			for (size_t i = Out.size() / 2; i < Out.size(); ++i)
+				fSquares += Out[i] * Out[i];
+			return std::sqrt(fSquares / (Out.size() - Out.size() / 2));
+		};
+		Engine->ShortMessage(Msg(0x90, 60, 100));		// channel 1
+		Engine->ShortMessage(Msg(0x91, 67, 100));		// channel 2
+		const double fBoth = Level();
+		Engine->ShortMessage(Msg(0xB1, 7, 0));
+		const double fFirst = Level();
+		Check(Patch.GetParameter(SynthVolume) == 50, "CC 7: the patch's volume stays");
+		Check(fFirst > 0.6 * fBoth && fFirst < 0.8 * fBoth, "CC 7 = 0 on channel 2: channel 1 still sounds");
+		Engine->ShortMessage(Msg(0xB0, 7, 127));
+		const double fLoud = Level();
+		std::printf("  CC 7: both %.4f, channel 1 at 100 %.4f, at 127 %.4f\n", fBoth, fFirst, fLoud);
+		Check(std::fabs(fLoud / fFirst - (127.0 * 127.0) / (100.0 * 100.0)) < 0.05, "CC 7: the General MIDI curve");
+		Engine->ShortMessage(Msg(0xFF));		// silences the voices too
+		Engine->ShortMessage(Msg(0x90, 60, 100));
+		Engine->ShortMessage(Msg(0x91, 67, 100));
+		Check(std::fabs(Level() / fBoth - 1.0) < 0.05, "System Reset: volumes back to 100");
 	}
 
 	// Speed: all 16 voices of a bright patch, as a fraction of real time

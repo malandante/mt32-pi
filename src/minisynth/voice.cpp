@@ -51,7 +51,11 @@ CVoice::CVoice (void)
 	m_VCF (&m_VCO_Mixer, &m_LFO_VCF, &m_EG_VCF),
 	m_VCA (&m_VCF, &m_LFO_VCA, &m_EG_VCA),
 	m_ucKeyNumber (KEY_NUMBER_NONE),
-	m_fBend (1.0f)
+	m_fBend (1.0f),
+	m_bLFO_VCO (true),
+	m_bLFO_VCF (true),
+	m_bLFO_VCA (true),
+	m_bUnison (false)
 {
 }
 
@@ -98,6 +102,13 @@ void CVoice::SetPatch (const CPatch *pPatch)
 	m_EG_VCA.SetRelease (pPatch->GetParameter (EGVCARelease));
 
 	m_VCA.SetModulationVolume (pPatch->GetParameter (VCAModulationVolume) / 100.0);
+
+	// Golem: what NextSample can leave out (see there)
+	m_bLFO_VCO = pPatch->GetParameter (VCOModulationVolume) != 0;
+	m_bLFO_VCF = pPatch->GetParameter (VCFModulationVolume) != 0;
+	m_bLFO_VCA = pPatch->GetParameter (VCAModulationVolume) != 0;
+	m_bUnison = pPatch->GetParameter (VCODetune) == 100;
+	m_VCO_Mixer.SetSingle (m_bUnison);
 }
 
 void CVoice::NoteOn (uint8_t ucKeyNumber, uint8_t ucVelocity)
@@ -167,19 +178,36 @@ uint8_t CVoice::GetKeyNumber (void) const
 
 void CVoice::NextSample (void)
 {
+	// Golem: an LFO whose modulation volume is 0 changes nothing, and with
+	// no detune the second VCO is the first one again: they are left out.
+	// Five oscillators a voice at 48 kHz, for sixteen voices, were more
+	// than the Pi 4 at 600 MHz could do in time.
+
 	// VCO
-	m_LFO_VCO.NextSample ();
+	if (m_bLFO_VCO)
+	{
+		m_LFO_VCO.NextSample ();
+	}
 	m_VCO.NextSample ();
-	m_VCO2.NextSample ();
+	if (!m_bUnison)
+	{
+		m_VCO2.NextSample ();
+	}
 	m_VCO_Mixer.NextSample ();
 
 	// VCF
-	m_LFO_VCF.NextSample ();
+	if (m_bLFO_VCF)
+	{
+		m_LFO_VCF.NextSample ();
+	}
 	m_EG_VCF.NextSample ();
 	m_VCF.NextSample ();
 
 	// VCA
-	m_LFO_VCA.NextSample ();
+	if (m_bLFO_VCA)
+	{
+		m_LFO_VCA.NextSample ();
+	}
 	m_EG_VCA.NextSample ();
 	m_VCA.NextSample ();
 }

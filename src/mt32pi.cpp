@@ -115,6 +115,11 @@ constexpr u8 GolemSaveClear = 0x01;	// delete it: mt32-pi.cfg alone at the next 
 constexpr char GolemConfigPath[]     = "SD:golem.cfg";
 constexpr char GolemConfigTempPath[] = "SD:golem.tmp";
 
+// The audio route chosen from the Next (SET_PARAMETER 09), read after golem.cfg
+constexpr char GolemAudioConfigPath[]     = "SD:golem-audio.cfg";
+constexpr char GolemAudioConfigTempPath[] = "SD:golem-audio.tmp";
+constexpr unsigned GolemRebootDelayMillis = 250;	// time for READY to leave the UART
+
 // SET_PARAMETER: parameter numbers and the value that only reports
 enum class TGolemParameter : u8
 {
@@ -129,6 +134,13 @@ enum class TGolemParameter : u8
 				// (all channels), otherwise
 				// MiniSynth patch 0-47 (SD:minisynth/patchN.txt)
 	DX7Cartridge = 0x08,	// 0-127, DX7 cartridge of all channels (SD:dx7/*.syx)
+	AudioOutput  = 0x09,	// the audio route, writing it restarts the Pi: bits 0-1 output_device (0 PWM, 1 HDMI,
+				// 2 I2S), bit 2 the Next's sound mixed in (next_input)
+	CPUClock     = 0x0A,	// read-only: the CPU clock now, in 25 MHz steps (24 = 600, 60 = 1500)
+	AudioLoad    = 0x0B,	// read-only: percent of the time the audio core spends rendering
+	AudioPeak    = 0x0C,	// read-only: the highest AudioLoad since the last query of 0C
+	Temperature  = 0x0D,	// read-only: the SoC temperature in degrees C
+	AudioGaps    = 0x0E,	// read-only: times the output ran dry since the last query of 0E
 	ChannelFirst = 0x10,	// 10-1F: engine of MIDI channel 1-16 (SET_SYNTH value), 0F = active
 	ChannelLast  = 0x1F,
 };
@@ -190,6 +202,8 @@ CMT32Pi::CMT32Pi(CI2CMaster* pI2CMaster, CSPIMaster* pSPIMaster, CInterruptSyste
 	  m_nActiveSenseTime(0),
 
 	  m_bRunning(true),
+	  m_bRebootPending(false),
+	  m_nRebootTime(0),
 	  m_bUITaskDone(false),
 	  m_bLEDOn(false),
 	  m_nLEDOnTime(0),
@@ -198,6 +212,9 @@ CMT32Pi::CMT32Pi(CI2CMaster* pI2CMaster, CSPIMaster* pSPIMaster, CInterruptSyste
 
 	  m_pNextAudio(nullptr),
 	  m_bLoudness(false),
+	  m_nAudioLoad(0),
+	  m_nAudioPeak(0),
+	  m_nAudioGaps(0),
 	  m_pPisound(nullptr),
 
 	  m_nMasterVolume(100),
@@ -696,6 +713,10 @@ void CMT32Pi::MainTask()
 
 		const unsigned int nTicks = m_pTimer->GetTicks();
 
+		// A new audio route (SET_PARAMETER 09) takes effect at start-up
+		if (m_bRebootPending && (nTicks - m_nRebootTime) >= MSEC2HZ(GolemRebootDelayMillis))
+			m_bRunning = false;
+
 		// Update activity LED
 		if (m_bLEDOn && (nTicks - m_nLEDOnTime) >= MSEC2HZ(LEDTimeoutMillis))
 		{
@@ -754,6 +775,9 @@ void CMT32Pi::MainTask()
 			m_nTempUpdateTime = nTicks;
 		}
 #endif
+
+		// Golem: the CPU speed follows the audio core's work (see power.h)
+		CPower::ReportAudioLoad(m_nAudioLoad);
 
 		CPower::Update();
 
@@ -902,8 +926,19 @@ void CMT32Pi::AudioTask()
 	// array, so the conversion wrote over FloatBuffer on the stack)
 	s8 IntBuffer[nQueueSizeFrames * nBytesPerFrame + (bI2S ? 0 : 1)];
 
+	// Golem: time spent rendering against the sound made, over 20 ms of
+	// sound at a time, for the CPU speed (see power.h)
+	unsigned nBusyUsecs = 0, nLoadFrames = 0;
+	const unsigned nLoadWindow = m_pConfig->AudioSampleRate / 50;
+
 	while (m_bRunning)
 	{
+		const unsigned nStart = CTimer::GetClockTicks();
+
+		// Nothing left to play: the output ran dry (silence went out)
+		if (m_pSound->GetQueueFramesAvail() == 0)
+			++m_nAudioGaps;
+
 		// Frames the output can take, and the synth's share of them
 		const size_t nOutFrames = (nQueueSizeFrames - m_pSound->GetQueueFramesAvail()) / nOversample * nOversample;
 		const size_t nFrames = nOutFrames / nOversample;
@@ -988,6 +1023,21 @@ void CMT32Pi::AudioTask()
 		const int nResult = m_pSound->Write(IntBuffer, nWriteBytes);
 		if (nResult != static_cast<int>(nWriteBytes))
 			LOGERR("Sound data dropped");
+
+		if (nFrames)
+		{
+			nBusyUsecs += CTimer::GetClockTicks() - nStart;
+			nLoadFrames += nFrames;
+			if (nLoadFrames >= nLoadWindow)
+			{
+				const unsigned nSoundUsecs = static_cast<unsigned>(static_cast<u64>(nLoadFrames) * 1000000 / m_pConfig->AudioSampleRate);
+				m_nAudioLoad = nBusyUsecs * 100 / nSoundUsecs;
+				if (m_nAudioLoad > m_nAudioPeak)
+					m_nAudioPeak = m_nAudioLoad;
+				nBusyUsecs = 0;
+				nLoadFrames = 0;
+			}
+		}
 	}
 }
 
@@ -1648,6 +1698,43 @@ bool CMT32Pi::ParseGolemSysEx(const u8* pData, size_t nSize)
 				return true;
 			}
 
+			// The CPU and audio readings only report
+			if (!bQuery && IsReadOnlyGolemParameter(nParameter) &&
+			    nParameter != static_cast<u8>(TGolemParameter::AudioOutput))
+			{
+				SendGolemError(nTransaction, nCommand, static_cast<u8>(TGolemError::InvalidParameter));
+				return true;
+			}
+
+			// The audio route: output_device and next_input only change at
+			// start-up, so it is saved to golem-audio.cfg and the Pi restarts
+			if (!bQuery && nParameter == static_cast<u8>(TGolemParameter::AudioOutput))
+			{
+				if (!IsValidAudioRoute(nValue))
+				{
+					SendGolemError(nTransaction, nCommand, static_cast<u8>(TGolemError::InvalidParameter));
+					return true;
+				}
+
+				SendGolemResponse(nTransaction, static_cast<u8>(TGolemResponse::Accepted), nCommand);
+				if (!SaveAudioRoute(nValue))
+				{
+					SendGolemError(nTransaction, nCommand, static_cast<u8>(TGolemError::OperationFailed));
+					return true;
+				}
+
+				const u8 Payload[] = {nParameter, nValue};
+				SendGolemResponse(nTransaction, static_cast<u8>(TGolemResponse::Ready), nCommand, Payload, sizeof(Payload));
+				if (nValue != GetGolemParameter(nParameter))
+				{
+					LOGNOTE("Audio route changed; restarting");
+					LCDLog(TLCDLogType::Notice, "Audio route: restart");
+					m_nRebootTime    = m_pTimer->GetTicks();
+					m_bRebootPending = true;
+				}
+				return true;
+			}
+
 			if (!bAvailable)
 			{
 				SendGolemError(nTransaction, nCommand, static_cast<u8>(TGolemError::Unavailable));
@@ -1672,6 +1759,12 @@ bool CMT32Pi::ParseGolemSysEx(const u8* pData, size_t nSize)
 
 			const u8 Payload[] = {nParameter, nCurrent};
 			SendGolemResponse(nTransaction, static_cast<u8>(TGolemResponse::Ready), nCommand, Payload, sizeof(Payload));
+
+			// The highest load and the gaps count again from here
+			if (nParameter == static_cast<u8>(TGolemParameter::AudioPeak))
+				m_nAudioPeak = 0;
+			else if (nParameter == static_cast<u8>(TGolemParameter::AudioGaps))
+				m_nAudioGaps = 0;
 			return true;
 		}
 
@@ -1802,6 +1895,63 @@ bool CMT32Pi::SaveGolemSettings()
 	return true;
 }
 
+// SET_PARAMETER 09 values: bits 0-1 output_device (0 PWM, 1 HDMI, 2 I2S), bit 2
+// next_input. The Next's sound only mixes in with PWM or HDMI: with I2S both
+// directions would share the Pi's I2S clocks, and next_input stays off.
+bool CMT32Pi::IsValidAudioRoute(u8 nValue)
+{
+	const u8 nDevice = nValue & 3;
+	if (nValue > 7 || nDevice > static_cast<u8>(CConfig::TAudioOutputDevice::I2S))
+		return false;
+	return !(nDevice == static_cast<u8>(CConfig::TAudioOutputDevice::I2S) && (nValue & 4));
+}
+
+// golem-audio.cfg: only the audio route, so choosing it does not also save the
+// other settings (.golem save). Read after golem.cfg; .golem save clear leaves
+// it. Written to a temporary file first, as golem.cfg.
+bool CMT32Pi::SaveAudioRoute(u8 nValue)
+{
+	static const char* const DeviceNames[] = {"pwm", "hdmi", "i2s"};
+
+	char Text[256];
+	const int n = snprintf(Text, sizeof(Text),
+	                       "# golem-audio.cfg: written by .golem audio and read after golem.cfg,\n"
+	                       "# whose values it overrides. Delete it to use mt32-pi.cfg's.\n"
+	                       "\n[audio]\noutput_device = %s\nnext_input = %s\n",
+	                       DeviceNames[nValue & 3], (nValue & 4) ? "on" : "off");
+	if (n <= 0 || n >= static_cast<int>(sizeof(Text)))
+		return false;
+
+	FIL File;
+	UINT nWritten = 0;
+	if (f_open(&File, GolemAudioConfigTempPath, FA_CREATE_ALWAYS | FA_WRITE) != FR_OK)
+	{
+		LOGERR("golem-audio.cfg: cannot create %s", GolemAudioConfigTempPath);
+		return false;
+	}
+	const FRESULT WriteResult = f_write(&File, Text, n, &nWritten);
+	const FRESULT CloseResult = f_close(&File);
+	if (WriteResult != FR_OK || CloseResult != FR_OK || nWritten != static_cast<UINT>(n))
+	{
+		LOGERR("golem-audio.cfg: write failed");
+		f_unlink(GolemAudioConfigTempPath);
+		return false;
+	}
+
+	// FatFs cannot rename over an existing file
+	const FRESULT UnlinkResult = f_unlink(GolemAudioConfigPath);
+	if (UnlinkResult != FR_OK && UnlinkResult != FR_NO_FILE)
+		return false;
+	if (f_rename(GolemAudioConfigTempPath, GolemAudioConfigPath) != FR_OK)
+	{
+		LOGERR("golem-audio.cfg: rename failed");
+		return false;
+	}
+
+	LOGNOTE("Audio route saved to golem-audio.cfg: %s, next_input %s", DeviceNames[nValue & 3], (nValue & 4) ? "on" : "off");
+	return true;
+}
+
 bool CMT32Pi::ClearGolemSettings()
 {
 	const FRESULT Result = f_unlink(GolemConfigPath);
@@ -1864,6 +2014,18 @@ bool CMT32Pi::GetGolemParameterLimits(u8 nParameter, u8& nMax, bool& bAvailable)
 			}
 			return true;
 
+		case TGolemParameter::AudioOutput:
+			nMax = 7;
+			return true;
+
+		case TGolemParameter::CPUClock:
+		case TGolemParameter::AudioLoad:
+		case TGolemParameter::AudioPeak:
+		case TGolemParameter::Temperature:
+		case TGolemParameter::AudioGaps:
+			nMax = 127;
+			return true;
+
 		case TGolemParameter::DX7Cartridge:
 			// Unavailable also with no cartridge to choose
 			nMax = static_cast<u8>(m_pDX7Synth && m_pDX7Synth->GetCartridgeCount() ? m_pDX7Synth->GetCartridgeCount() - 1 : 0);
@@ -1881,6 +2043,13 @@ bool CMT32Pi::GetGolemParameterLimits(u8 nParameter, u8& nMax, bool& bAvailable)
 			}
 			return false;
 	}
+}
+
+// 09 (the audio route, written by its own path) and the readings 0A-0E
+bool CMT32Pi::IsReadOnlyGolemParameter(u8 nParameter)
+{
+	return nParameter >= static_cast<u8>(TGolemParameter::AudioOutput) &&
+	       nParameter <= static_cast<u8>(TGolemParameter::AudioGaps);
 }
 
 u8 CMT32Pi::GetGolemParameter(u8 nParameter)
@@ -1901,6 +2070,13 @@ u8 CMT32Pi::GetGolemParameter(u8 nParameter)
 				return static_cast<u8>(m_pDrumSynth->GetKit());
 			return m_pMiniSynth ? static_cast<u8>(m_pMiniSynth->GetPatch()) : 0;
 		case TGolemParameter::DX7Cartridge: return m_pDX7Synth ? static_cast<u8>(m_pDX7Synth->GetCartridge()) : 0;
+		case TGolemParameter::AudioOutput:
+			return static_cast<u8>(m_pConfig->AudioOutputDevice) | (m_pNextAudio ? 4 : 0);
+		case TGolemParameter::CPUClock:     return Clip127(CCPUThrottle::Get()->GetClockRate() / 25000000);
+		case TGolemParameter::AudioLoad:    return Clip127(m_nAudioLoad);
+		case TGolemParameter::AudioPeak:    return Clip127(m_nAudioPeak);
+		case TGolemParameter::Temperature:  return Clip127(CCPUThrottle::Get()->GetTemperature());
+		case TGolemParameter::AudioGaps:    return Clip127(m_nAudioGaps);
 		default:
 			if (nParameter >= static_cast<u8>(TGolemParameter::ChannelFirst) &&
 			    nParameter <= static_cast<u8>(TGolemParameter::ChannelLast))

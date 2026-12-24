@@ -55,7 +55,10 @@ void CAmplifier::NextSample (void)
 	assert (m_pEnvelope != 0);
 
 	m_fOutputLevel  = m_pInput->GetOutputLevel ();
-	m_fOutputLevel *= 1.0 + m_pModulator->GetOutputLevel ()*m_fModulationVolume;
+	if (m_fModulationVolume != 0.0f)	// Golem: skipped at 0
+	{
+		m_fOutputLevel *= 1.0f + m_pModulator->GetOutputLevel ()*m_fModulationVolume;
+	}
 	m_fOutputLevel *= m_pEnvelope->GetOutputLevel ();
 }
 

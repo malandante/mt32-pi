@@ -29,7 +29,8 @@ namespace MiniSynth
 CMixer::CMixer (CSynthModule *pInput1, CSynthModule *pInput2)
 :	m_pInput1 (pInput1),
 	m_pInput2 (pInput2),
-	m_fOutputLevel (0.0)
+	m_fOutputLevel (0.0),
+	m_bSingle (false)
 {
 }
 
@@ -44,7 +45,14 @@ void CMixer::NextSample (void)
 	assert (m_pInput1 != 0);
 	assert (m_pInput2 != 0);
 
-	m_fOutputLevel = (m_pInput1->GetOutputLevel () + m_pInput2->GetOutputLevel ()) / 2.0;
+	// Golem: with one input (two VCOs in unison) its level as it is
+	m_fOutputLevel = m_bSingle ? m_pInput1->GetOutputLevel ()
+				   : (m_pInput1->GetOutputLevel () + m_pInput2->GetOutputLevel ()) / 2.0f;
+}
+
+void CMixer::SetSingle (bool bSingle)
+{
+	m_bSingle = bSingle;
 }
 
 float CMixer::GetOutputLevel (void) const

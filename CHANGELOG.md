@@ -7,8 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- MiniSynth: square, sawtooth and pulse are band-limited (PolyBLEP) and the
+  sine table is interpolated: high notes (C7, C8) no longer buzz with
+  aliasing. A retriggered or stolen voice starts its attack from the level it
+  had instead of from 0 (no click).
+- MiniSynth: less work per voice. The filter works out its coefficients only
+  when the cutoff moves (at most every 4th sample); LFOs at modulation 0 and
+  the second VCO in unison are left out. Sixteen voices of a patch take about
+  40 % fewer instructions.
+- MiniSynth: volume (CC 7) and expression (CC 11) are each channel's, on top
+  of the patch's volume, with the General MIDI curve. CC 7 used to set the
+  patch's volume (MiniSynth Pi's map): a General MIDI song played 13 to
+  20 dB louder than on the other engines, and left the patch changed.
+- MiniSynth: a DC blocker (10 Hz high-pass) on the output. Chords of pulse
+  waves through a low cutoff (STRNG-MACH) came out almost all offset, which
+  drove the loudness limiter and the Next's input to silence from the
+  seventh note.
+
 ### Added
 
+- Golem `SET_PARAMETER 09`, the audio route: where the audio goes
+  (`output_device`: PWM, HDMI or I²S) and whether the Next's own sound is
+  mixed in (`next_input`), so `.golem status` can show it and `.golem audio`
+  change it without taking the card out. A new route is saved to
+  `golem-audio.cfg` (read after `golem.cfg`) and the Pi restarts to apply it.
+  Readable, not writable, in the settings area, section `00`, byte `09`.
+- Golem `SET_PARAMETER` `0A`-`0E`, read-only readings: CPU clock, audio
+  load (now and the highest since the last query), SoC temperature, and the
+  times the output ran dry. For `.golem status`.
+- Pi 4: the CPU speed follows the audio work, with no restart. It runs at
+  600 MHz and goes to 1500 MHz (the Pi 4's own speed) when rendering takes
+  half of the time at 600; back to 600 when the work would fit in 40 % there
+  for 5 seconds. Needs the new `[pi4]` lines of `config.txt`
+  (`arm_freq=1500`, `arm_freq_min=600`, `over_voltage=0`); with the old ones
+  nothing changes.
 - The mixer: several engines at once. Each MIDI channel can play on its own
   engine (`[golem] channel_engines = 1:minisynth, 10:soundfont`; Golem
   `SET_PARAMETER 10`-`1F`, saved by `SAVE`); the rest follow the active

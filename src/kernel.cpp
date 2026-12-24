@@ -94,6 +94,11 @@ bool CKernel::Initialize(void)
 	if (f_stat("SD:golem.cfg", &GolemConfigInfo) == FR_OK && !m_Config.Initialize("SD:golem.cfg"))
 		m_Logger.Write(GetKernelName(), LogWarning, "Unable to parse golem.cfg");
 
+	// The audio route chosen from the Next (.golem audio) overrides both
+	FILINFO GolemAudioConfigInfo;
+	if (f_stat("SD:golem-audio.cfg", &GolemAudioConfigInfo) == FR_OK && !m_Config.Initialize("SD:golem-audio.cfg"))
+		m_Logger.Write(GetKernelName(), LogWarning, "Unable to parse golem-audio.cfg");
+
 	// Init serial port for MIDI with preferred baud rate if not used for logging
 	if (bSerialMIDIAvailable && !m_Serial.Initialize(m_Config.MIDIGPIOBaudRate))
 		return false;
