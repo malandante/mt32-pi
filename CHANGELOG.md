@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- MiniSynth: square, sawtooth and pulse are band-limited (PolyBLEP) and the
+  sine table is interpolated: high notes (C7, C8) no longer buzz with
+  aliasing. A retriggered or stolen voice starts its attack from the level it
+  had instead of from 0 (no click).
+- MiniSynth: less work per voice. The filter works out its coefficients only
+  when the cutoff moves (at most every 4th sample); LFOs at modulation 0 and
+  the second VCO in unison are left out. Sixteen voices of a patch take about
+  40 % fewer instructions.
 - MiniSynth: volume (CC 7) and expression (CC 11) are each channel's, on top
   of the patch's volume, with the General MIDI curve. CC 7 used to set the
   patch's volume (MiniSynth Pi's map): a General MIDI song played 13 to
@@ -35,12 +43,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for 5 seconds. Needs the new `[pi4]` lines of `config.txt`
   (`arm_freq=1500`, `arm_freq_min=600`, `over_voltage=0`); with the old ones
   nothing changes.
-- Golem `SET_PARAMETER 09`, the audio route: where the audio goes
-  (`output_device`: PWM, HDMI or I²S) and whether the Next's own sound is
-  mixed in (`next_input`), so `.golem status` can show it and `.golem audio`
-  change it without taking the card out. A new route is saved to
-  `golem-audio.cfg` (read after `golem.cfg`) and the Pi restarts to apply it.
-  Readable, not writable, in the settings area, section `00`, byte `09`.
 - The mixer: several engines at once. Each MIDI channel can play on its own
   engine (`[golem] channel_engines = 1:minisynth, 10:soundfont`; Golem
   `SET_PARAMETER 10`-`1F`, saved by `SAVE`); the rest follow the active
