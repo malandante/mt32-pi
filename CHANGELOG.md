@@ -7,24 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
+## [golem-1.5.0] - 2026-12-24
 
-- MiniSynth: square, sawtooth and pulse are band-limited (PolyBLEP) and the
-  sine table is interpolated: high notes (C7, C8) no longer buzz with
-  aliasing. A retriggered or stolen voice starts its attack from the level it
-  had instead of from 0 (no click).
-- MiniSynth: less work per voice. The filter works out its coefficients only
-  when the cutoff moves (at most every 4th sample); LFOs at modulation 0 and
-  the second VCO in unison are left out. Sixteen voices of a patch take about
-  40 % fewer instructions.
-- MiniSynth: volume (CC 7) and expression (CC 11) are each channel's, on top
-  of the patch's volume, with the General MIDI curve. CC 7 used to set the
-  patch's volume (MiniSynth Pi's map): a General MIDI song played 13 to
-  20 dB louder than on the other engines, and left the patch changed.
-- MiniSynth: a DC blocker (10 Hz high-pass) on the output. Chords of pulse
-  waves through a low cutoff (STRNG-MACH) came out almost all offset, which
-  drove the loudness limiter and the Next's input to silence from the
-  seventh note.
+Use it with golem-next 1.5.0 on the Next, for `.golem channel`, `.golem
+audio`, the new engines and the CPU line of `.golem status`. Three more
+engines (MiniSynth, DX7, a drum machine), several engines at once, and the
+audio route and CPU readings for the Next. If you keep your old `config.txt`,
+change `arm_freq=1500`, `arm_freq_min=600` and `over_voltage=0` in `[pi4]`
+for the CPU speed to follow the music (with the old lines the Pi stays at
+600 MHz). Checked on a ZX Spectrum Next with a Raspberry Pi 4, 21-24
+December 2026; the DX7 with its initial voice only and the drum machine with
+its own kit (cartridges and WAV kits not yet on hardware).
 
 ### Added
 
@@ -97,6 +90,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   semitones), All Sound Off, Reset All Controllers and All Notes Off. Host
   test: tuning, notes, sustain, stealing, channels, programs, patch files and
   speed (`tests/test_minisynth.cpp`).
+
+### Fixed
+
+- MiniSynth: square, sawtooth and pulse are band-limited (PolyBLEP) and the
+  sine table is interpolated: high notes (C7, C8) no longer buzz with
+  aliasing. A retriggered or stolen voice starts its attack from the level it
+  had instead of from 0 (no click).
+- MiniSynth: less work per voice. The filter works out its coefficients only
+  when the cutoff moves (at most every 4th sample); LFOs at modulation 0 and
+  the second VCO in unison are left out. Sixteen voices of a patch take about
+  40 % fewer instructions.
+- MiniSynth: volume (CC 7) and expression (CC 11) are each channel's, on top
+  of the patch's volume, with the General MIDI curve. CC 7 used to set the
+  patch's volume (MiniSynth Pi's map): a General MIDI song played 13 to
+  20 dB louder than on the other engines, and left the patch changed.
+- MiniSynth: a DC blocker (10 Hz high-pass) on the output. Chords of pulse
+  waves through a low cutoff (STRNG-MACH) came out almost all offset, which
+  drove the loudness limiter and the Next's input to silence from the
+  seventh note.
 
 ## [golem-1.4.0] - 2026-12-11
 
