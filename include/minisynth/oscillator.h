@@ -58,6 +58,9 @@ public:
 	float GetOutputLevel (void) const;			// returns [-1.0, 1.0]
 
 private:
+	static float PolyBLEP (float t, float dt);
+	static float Wrap (float fPhase);
+
 	CSynthModule *m_pModulator;
 
 	TWaveform m_Waveform;

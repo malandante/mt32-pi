@@ -87,6 +87,12 @@ private:
 
 	uint8_t m_ucKeyNumber;
 	float m_fBend;
+
+	// Golem: parts of the voice NextSample runs (set by SetPatch)
+	bool m_bLFO_VCO;
+	bool m_bLFO_VCF;
+	bool m_bLFO_VCA;
+	bool m_bUnison;
 };
 
 } // namespace MiniSynth

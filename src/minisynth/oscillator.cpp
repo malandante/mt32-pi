@@ -127,11 +127,37 @@ void COscillator::SetModulationVolume (float fVolume)
 	m_fModulationVolume = fVolume;
 }
 
+// The step of a band-limited edge at phase 0, as a correction around it
+// (two samples wide): t is the phase, dt the phase step per sample
+float COscillator::PolyBLEP (float t, float dt)
+{
+	if (dt <= 0.0f || dt >= 0.5f)
+	{
+		return 0.0f;
+	}
+	if (t < dt)
+	{
+		t /= dt;
+		return t + t - t * t - 1.0f;
+	}
+	if (t > 1.0f - dt)
+	{
+		t = (t - 1.0f) / dt;
+		return t * t + t + t + 1.0f;
+	}
+	return 0.0f;
+}
+
+float COscillator::Wrap (float fPhase)
+{
+	return fPhase >= 1.0f ? fPhase - 1.0f : fPhase;
+}
+
 void COscillator::NextSample (void)
 {
 	float fFrequency = m_fFrequency;
 
-	if (m_pModulator != 0)
+	if (m_pModulator != 0 && m_fModulationVolume != 0.0f)	// Golem: skipped at 0
 	{
 		fFrequency += m_pModulator->GetOutputLevel () * m_fModulationVolume * 20.0f;
 		if (fFrequency <= 0.0f)
@@ -140,7 +166,13 @@ void COscillator::NextSample (void)
 		}
 	}
 
-	m_fPhase += fFrequency / SAMPLE_RATE;
+	// Golem: square, sawtooth and pulse are band-limited with PolyBLEP, and
+	// the sine table is interpolated. The plain edges folded back above
+	// half the sample rate: on high notes (C7, C8) that sounded as a buzz
+	// of clicks that are not harmonics of the note.
+	const float fStep = fFrequency / SAMPLE_RATE;
+
+	m_fPhase += fStep;
 	if (m_fPhase >= 1.0f)
 	{
 		m_fPhase -= floorf (m_fPhase);
@@ -149,20 +181,26 @@ void COscillator::NextSample (void)
 	switch (m_Waveform)
 	{
 	case WaveformSine: {
-		unsigned nIndex = (unsigned) (m_fPhase * SINE_POINTS);
+		const float fPos = m_fPhase * SINE_POINTS;
+		unsigned nIndex = (unsigned) fPos;
 		if (nIndex >= SINE_POINTS)
 		{
 			nIndex = SINE_POINTS-1;
 		}
-		m_fOutputLevel = s_SineTable[nIndex];
+		const unsigned nNext = nIndex + 1 < SINE_POINTS ? nIndex + 1 : 0;
+		const float fFrac = fPos - nIndex;
+		m_fOutputLevel = s_SineTable[nIndex] + (s_SineTable[nNext] - s_SineTable[nIndex]) * fFrac;
 		} break;
 
 	case WaveformSquare:
 		m_fOutputLevel = m_fPhase < 0.5f ? 1.0f : -1.0f;
+		m_fOutputLevel += PolyBLEP (m_fPhase, fStep);
+		m_fOutputLevel -= PolyBLEP (Wrap (m_fPhase + 0.5f), fStep);
 		break;
 
 	case WaveformSawtooth:
 		m_fOutputLevel = -1.0f + 2.0f * m_fPhase;
+		m_fOutputLevel -= PolyBLEP (m_fPhase, fStep);
 		break;
 
 	case WaveformTriangle:
@@ -175,6 +213,8 @@ void COscillator::NextSample (void)
 	case WaveformPulse25: {
 		float fPulseWidth = m_Waveform == WaveformPulse12 ? 0.125f : 0.25f;
 		m_fOutputLevel = m_fPhase < fPulseWidth ? 1.0f : -1.0f;
+		m_fOutputLevel += PolyBLEP (m_fPhase, fStep);
+		m_fOutputLevel -= PolyBLEP (Wrap (m_fPhase + 1.0f - fPulseWidth), fStep);
 		} break;
 
 	case WaveformWhiteNoise:
