@@ -373,6 +373,41 @@ int main()
 		Check(std::fabs(fMean) < 0.01 * fRMS, "pulse chord: no offset on the output");
 	}
 
+	// CC 7 is the channel's volume, on top of the patch's: it leaves the
+	// patch alone and the other channels too (a General MIDI song's CC 7 on
+	// every channel made MiniSynth 13 to 20 dB louder than the other engines)
+	{
+		auto Engine = NewEngine(48000);
+		CPatch& Patch = Engine->GetPatch(0);
+		PlainSine(Patch);
+		Patch.SetParameter(SynthVolume, 50);
+		Engine->ApplyPatch();
+		auto Level = [&](void)
+		{
+			std::vector<float> Out;
+			Render(*Engine, Out, 9600);
+			double fSquares = 0.0;
+			for (size_t i = Out.size() / 2; i < Out.size(); ++i)
+				fSquares += Out[i] * Out[i];
+			return std::sqrt(fSquares / (Out.size() - Out.size() / 2));
+		};
+		Engine->ShortMessage(Msg(0x90, 60, 100));		// channel 1
+		Engine->ShortMessage(Msg(0x91, 67, 100));		// channel 2
+		const double fBoth = Level();
+		Engine->ShortMessage(Msg(0xB1, 7, 0));
+		const double fFirst = Level();
+		Check(Patch.GetParameter(SynthVolume) == 50, "CC 7: the patch's volume stays");
+		Check(fFirst > 0.6 * fBoth && fFirst < 0.8 * fBoth, "CC 7 = 0 on channel 2: channel 1 still sounds");
+		Engine->ShortMessage(Msg(0xB0, 7, 127));
+		const double fLoud = Level();
+		std::printf("  CC 7: both %.4f, channel 1 at 100 %.4f, at 127 %.4f\n", fBoth, fFirst, fLoud);
+		Check(std::fabs(fLoud / fFirst - (127.0 * 127.0) / (100.0 * 100.0)) < 0.05, "CC 7: the General MIDI curve");
+		Engine->ShortMessage(Msg(0xFF));		// silences the voices too
+		Engine->ShortMessage(Msg(0x90, 60, 100));
+		Engine->ShortMessage(Msg(0x91, 67, 100));
+		Check(std::fabs(Level() / fBoth - 1.0) < 0.05, "System Reset: volumes back to 100");
+	}
+
 	// Speed: all 16 voices of a bright patch, as a fraction of real time
 	{
 		auto Engine = NewEngine(48000, 16);
