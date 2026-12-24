@@ -187,6 +187,8 @@ private:
 	bool SaveGolemSettings();
 	bool ClearGolemSettings();
 	static bool IsValidAudioRoute(u8 nValue);
+	static bool IsReadOnlyGolemParameter(u8 nParameter);
+	static u8 Clip127(unsigned nValue) { return nValue > 127 ? 127 : static_cast<u8>(nValue); }
 	bool SaveAudioRoute(u8 nValue);
 
 	// SET_PARAMETER settings, shared with area 10 of the parameter protocol.
@@ -308,6 +310,8 @@ private:
 	// [golem] loudness: set by the main task, applied by the audio task
 	volatile bool m_bLoudness;
 	volatile unsigned m_nAudioLoad;		// Golem: percent, from the audio core
+	volatile unsigned m_nAudioPeak;		// Golem: highest m_nAudioLoad since SET_PARAMETER 0C
+	volatile unsigned m_nAudioGaps;		// Golem: output ran dry, since SET_PARAMETER 0E
 	Loudness::CLimiter m_Limiter;
 	Loudness::CLimiter m_MixLimiter;	// keeps the synth plus the Next's sound from clipping
 

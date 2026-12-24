@@ -49,6 +49,7 @@ constexpr u32 Section(u32 nAddress) { return nAddress >> 14; }
 constexpr u8 GolemErrorUnavailable = 0x05; // as CheckChannelEngine returns it (Golem ERROR 05)
 constexpr u32 SetParameterLast = 0x1F; // SET_PARAMETER 00-09 (volume ... audio output), 10-1F (mixer)
 constexpr u32 SetParameterAudioOutput = 0x09; // read-only: output_device and next_input
+constexpr u32 SetParameterReadingsLast = 0x0E; // read-only: 0A-0E, the CPU and audio readings
 constexpr u32 GeneralSynth = 0x20, GeneralROM = 0x21, GeneralSFLow = 0x22, GeneralSFHigh = 0x23,
               GeneralUSBOut = 0x24, GeneralUSBCount = 0x25, GeneralEngines = 0x26;
 constexpr u32 OPL3Emulator = 0x00, OPL3Chips = 0x01, OPL3GainLow = 0x03, OPL3GainHigh = 0x04;
@@ -290,10 +291,10 @@ u8 CMT32Pi::WriteSettings(u32 nAddress, const u8* p, size_t n, size_t& nBad)
 
 		if (nSection == 0)
 		{
-			// 09 and 20-26 are read-only; the rest do not exist yet
+			// 09-0E and 20-26 are read-only; the rest do not exist yet
 			u8 nMax;
 			bool bAvailable;
-			if (pp > SetParameterLast || pp == SetParameterAudioOutput ||
+			if (pp > SetParameterLast || (pp >= SetParameterAudioOutput && pp <= SetParameterReadingsLast) ||
 			    !GetGolemParameterLimits(static_cast<u8>(pp), nMax, bAvailable))
 				return golem::param::BadAddress;
 			if (!bAvailable)
