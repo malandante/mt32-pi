@@ -32,7 +32,13 @@
 
 LOGMODULE("zoneallocator");
 
-constexpr size_t MallocHeapSize = 32 * MEGABYTE;
+// Circle's heap, for everything but FluidSynth: the other engines (about
+// 16 MB at start-up with the Golem's kit 0), the drum kits ([drums] memory,
+// 64 MB by default), DX7 cartridges, OPL3 players and Circle itself. It was
+// 32 MB, which the kits alone could fill; blocks over 512 KB are never
+// reused once freed. The zone (SoundFonts) keeps the rest, some 800 MB on a
+// 1 GB board.
+constexpr size_t MallocHeapSize = 128 * MEGABYTE;
 
 CZoneAllocator* CZoneAllocator::s_pThis = nullptr;
 
@@ -56,6 +62,9 @@ bool CZoneAllocator::Initialize()
 {
 	CMemorySystem* pMemorySystem = CMemorySystem::Get();
 
+	// RASPI is not defined anywhere (Circle's is RASPPI), so this branch has
+	// never been built: the zone is always in the low region, below 1 GB,
+	// which every device's DMA can reach. Left as it is.
 #if RASPI >= 4
 	const size_t nHighHeapSize = pMemorySystem->GetHeapFreeSpace(HEAP_HIGH);
 	if (nHighHeapSize)
@@ -68,7 +77,9 @@ bool CZoneAllocator::Initialize()
 	{
 #endif
 		// Allocate the majority of the remaining LOW region; leave some space for Circle/libc malloc()
-		m_nHeapSize = pMemorySystem->GetHeapFreeSpace(HEAP_LOW) - MallocHeapSize;
+		// (a quarter of it at most, on boards with little memory)
+		const size_t nFree = pMemorySystem->GetHeapFreeSpace(HEAP_LOW);
+		m_nHeapSize = nFree - (nFree / 4 < MallocHeapSize ? nFree / 4 : MallocHeapSize);
 		m_pHeap     = pMemorySystem->HeapAllocate(m_nHeapSize, HEAP_LOW);
 #if RASPI >= 4
 	}

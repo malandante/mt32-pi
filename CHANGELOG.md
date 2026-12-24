@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Memory: everything but FluidSynth (the MT-32, OPL3, MiniSynth, DX7 and
+  drum engines, the drum kits and Circle itself) shared 32 MB, half of it
+  taken at start-up; the drum kits alone (`[drums] memory`, 64 MB by default)
+  could not fit. Now 128 MB, still leaving the SoundFonts some 800 MB on a
+  1 GB board. The drum machine no longer loses about 2 MB at every start,
+  nor a block per WAV file over 512 KB (Circle never reuses those).
+- A failure once the Golem is running (a panic or a CPU exception) restarts
+  the Pi, back in about 10 seconds, instead of stopping it with the last bit
+  of sound looping and no answer to the Next.
+
 ## [golem-1.5.0] - 2026-12-24
 
 Use it with golem-next 1.5.0 on the Next, for `.golem channel`, `.golem

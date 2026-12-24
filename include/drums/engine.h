@@ -180,28 +180,29 @@ public:
 			m_nKit[i] = 0;
 		ResetControllers();
 
-		// Kit 0: Golem's own
+		// Kit 0: Golem's own. One float buffer for all its notes: the
+		// kernel's allocator never reuses a freed block over 512 KB, and a
+		// buffer per note lost about 2 MB at every start.
 		const int nKit = AddKit("Golem analogue");
 		CAnalogue Analogue(nSampleRate);
+		size_t nLongest = 0;
 		for (unsigned nNote = 0; nNote < Notes; ++nNote)
+			nLongest = Analogue.Length(nNote) > nLongest ? Analogue.Length(nNote) : nLongest;
+		float* const pFloat = nLongest ? new float[nLongest] : nullptr;
+		for (unsigned nNote = 0; pFloat && nNote < Notes; ++nNote)
 		{
 			const size_t nFrames = Analogue.Length(nNote);
 			if (!nFrames)
 				continue;
-			float* const pFloat = new float[nFrames];
 			int16_t* const pData = new int16_t[nFrames];
-			if (!pFloat || !pData)
-			{
-				delete[] pFloat;
-				delete[] pData;
+			if (!pData)
 				continue;
-			}
 			Analogue.Render(nNote, pFloat);
 			for (size_t i = 0; i < nFrames; ++i)
 				pData[i] = static_cast<int16_t>(lrintf(pFloat[i] * 32767.0f));
-			delete[] pFloat;
 			SetSample(nKit, nNote, pData, static_cast<uint32_t>(nFrames), 1);
 		}
+		delete[] pFloat;
 	}
 
 	~CEngine()

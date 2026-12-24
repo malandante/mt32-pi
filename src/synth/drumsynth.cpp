@@ -40,10 +40,14 @@ constexpr float SilencePeak = 1.0f / 32768.0f;
 const char KitDirectory[] = "SD:drums";
 constexpr FSIZE_t MaxFileSize = 8 * 1024 * 1024;	// one sample file
 constexpr unsigned MaxSeconds = 10;			// one sample, after decoding
+// Circle's allocator keeps freed blocks for reuse up to 512 KB; a bigger one
+// is lost when freed, so the files over it share one buffer
+constexpr FSIZE_t LargeFileSize = 512 * 1024;
 
 CDrumSynth::CDrumSynth(unsigned int nSampleRate)
 	: CSynthBase(nSampleRate),
 	  m_pEngine(nullptr),
+	  m_pLargeFileBuffer(nullptr),
 	  m_nVolume(100),
 	  m_nGain(0.6f),
 	  m_bActive(false),
@@ -125,6 +129,9 @@ void CDrumSynth::LoadKits()
 			break;
 		}
 	}
+
+	delete[] m_pLargeFileBuffer;
+	m_pLargeFileBuffer = nullptr;
 }
 
 // One folder: the WAV files whose names start with a note number. The
@@ -151,7 +158,10 @@ unsigned CDrumSynth::LoadKit(const char* pFolder, const char* pName, size_t nMax
 			if (nSize > 0 && nSize <= MaxFileSize && m_pEngine->GetBytes() + nSize / 2 < nMaxBytes
 			    && f_open(&File, Path, FA_READ) == FR_OK)
 			{
-				u8* const pBuffer = new u8[nSize];
+				const bool bLarge = nSize > LargeFileSize;
+				if (bLarge && !m_pLargeFileBuffer)
+					m_pLargeFileBuffer = new u8[MaxFileSize];
+				u8* const pBuffer = bLarge ? m_pLargeFileBuffer : new u8[nSize];
 				UINT nRead = 0;
 				if (pBuffer && f_read(&File, pBuffer, nSize, &nRead) == FR_OK && nRead == nSize)
 				{
@@ -167,7 +177,8 @@ unsigned CDrumSynth::LoadKit(const char* pFolder, const char* pName, size_t nMax
 						bOk = nKit >= 0;
 					}
 				}
-				delete[] pBuffer;
+				if (!bLarge)
+					delete[] pBuffer;
 				f_close(&File);
 			}
 

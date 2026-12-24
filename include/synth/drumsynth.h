@@ -65,6 +65,7 @@ private:
 	unsigned LoadKit(const char* pFolder, const char* pName, size_t nMaxBytes);
 
 	Drums::CEngine* m_pEngine;
+	u8* m_pLargeFileBuffer;	// while the kits load: one buffer for the files over 512 KB
 	u8 m_nVolume;
 	float m_nGain;
 	volatile bool m_bActive;
