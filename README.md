@@ -1,8 +1,11 @@
-> **Golem fork (unofficial).** This fork of mt32-pi 0.13.1 adds a
-> bidirectional UART control protocol for
-> [golem-next](https://github.com/malandante/golem-next) on the ZX Spectrum
-> Next: transaction-correlated `ACCEPTED`, `READY`, `ERROR` and `STATUS`
-> replies, keeping the original mt32-pi SysEx commands. See
+> **Golem fork (unofficial).** The firmware of the **Golem Sound Module**,
+> a Raspberry Pi that plays MIDI for the ZX Spectrum Next with
+> [golem-next](https://github.com/malandante/golem-next). This fork of
+> mt32-pi 0.13.1 adds OPL3, MiniSynth, DX7 and drum engines next to the
+> MT-32 and FluidSynth, a mixer (one engine per MIDI channel), and a
+> bidirectional UART control protocol: transaction-correlated `ACCEPTED`,
+> `READY`, `ERROR` and `STATUS` replies, keeping the original mt32-pi SysEx
+> commands. See
 > [the Golem control protocol](docs/golem-control-protocol.md) and the
 > [releases](https://github.com/malandante/mt32-pi/releases) (`mt32-pi-golem-*.zip`,
 > a complete SD card). Licence: GPL-3.0, as mt32-pi. Please report problems in
