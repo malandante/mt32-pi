@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `config.txt` keeps the Pi's HDMI on (`hdmi_force_hotplug=1`): with the
+  amplifier or TV off or on another input when the Pi started, the Golem's
+  HDMI sound stayed silent until the next restart.
+
 ## [golem-1.5.0] - 2026-12-24
 
 Use it with golem-next 1.5.0 on the Next, for `.golem channel`, `.golem
