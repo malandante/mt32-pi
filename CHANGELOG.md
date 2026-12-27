@@ -20,6 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `config.txt` keeps the Pi's HDMI on (`hdmi_force_hotplug=1`): with the
+  amplifier or TV off or on another input when the Pi started, the Golem's
+  HDMI sound stayed silent until the next restart.
 - Memory: everything but FluidSynth (the MT-32, OPL3, MiniSynth, DX7 and
   drum engines, the drum kits and Circle itself) shared 32 MB, half of it
   taken at start-up; the drum kits alone (`[drums] memory`, 64 MB by default)
